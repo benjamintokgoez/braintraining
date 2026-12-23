@@ -74,6 +74,14 @@ window.Cortex = {};
     return value.routineReminders === true && (time === "" || days?.length === 0) ?
       "preferences.reminderScheduleRequired" : null;
   };
+  C.routineLimits = Object.freeze({ tasks: 32, idLength: 80, minutes: 600 });
+  // Unknown exercise names stay valid so a backup from a newer version is never rejected; planning ignores them.
+  C.routineSelectionError = value => !validObject(value) ||
+    value.routineTasks !== undefined && (!Array.isArray(value.routineTasks) ||
+      value.routineTasks.length > C.routineLimits.tasks || new Set(value.routineTasks).size !== value.routineTasks.length ||
+      value.routineTasks.some(id => typeof id !== "string" || !id || id.length > C.routineLimits.idLength)) ||
+    ["routineCustom", "routineRotate"].some(key => value[key] !== undefined && typeof value[key] !== "boolean") ?
+    "preferences.selectionInvalid" : null;
   C.readingInterests = Object.freeze(["science", "technology", "politics", "celebrities", "history",
     "nature", "space", "arts", "geography", "sports"]);
   C.readingLimits = Object.freeze({ words: 180, characters: 1400, titleWords: 20, titleCharacters: 160 });
@@ -117,6 +125,7 @@ window.Cortex = {};
     settings: { language: navigator.language.toLowerCase().startsWith("de") ? "de" : "en",
       mode: "training", vibration: false, fullscreen: false, theme: "system", colorTheme: "graphite", routineMinutes: 10,
       routineTime: "08:00", routineDays: [1, 2, 3, 4, 5, 6, 0], routineReminders: false, reminderLastDate: null,
+      routineCustom: false, routineTasks: [], routineRotate: false,
       dailyReadingEnabled: true, dailyReadingInterests: ["science", "technology", "history", "nature"],
       warmupPolicy: "familiar", inputMethod: "auto", favorites: [], practiceReady: {}, taskParams: {}, staircases: {}, notices: {} },
     sessions: [], trials: {}, itemHashes: {}, forecasts: [], routine: null, dailyReading: null
@@ -167,8 +176,10 @@ window.Cortex = {};
     if (routine === null || routine === undefined) return null;
     if (!validObject(routine) || typeof routine.id !== "string" || !routine.id ||
       !C.validDate(routine.date) || !C.validTimestamp(routine.createdAt) ||
-      ![10, 15, 20].includes(routine.minutes) || !Array.isArray(routine.steps) ||
-      routine.steps.length < 1 || routine.steps.length > 6 ||
+      routine.custom !== undefined && typeof routine.custom !== "boolean" ||
+      !(routine.custom ? Number.isInteger(routine.minutes) && routine.minutes > 0 && routine.minutes <= C.routineLimits.minutes :
+        [10, 15, 20].includes(routine.minutes)) || !Array.isArray(routine.steps) ||
+      routine.steps.length < 1 || routine.steps.length > C.routineLimits.tasks ||
       routine.completedAt !== null && !C.validTimestamp(routine.completedAt)) throw new Error("data.invalid");
     for (const step of routine.steps) {
       if (!validObject(step) || typeof step.taskId !== "string" || !step.taskId ||
@@ -191,7 +202,7 @@ window.Cortex = {};
       preferences.vibration !== undefined && typeof preferences.vibration !== "boolean" ||
       preferences.fullscreen !== undefined && typeof preferences.fullscreen !== "boolean" ||
       C.appearanceError(preferences) ||
-      C.practiceScheduleError(preferences) ||
+      C.practiceScheduleError(preferences) || C.routineSelectionError(preferences) ||
       C.readingPreferencesError(preferences) || C.readingRecordError(value.dailyReading) ||
       preferences.warmupPolicy !== undefined && !["familiar", "always"].includes(preferences.warmupPolicy) ||
       preferences.inputMethod !== undefined && !["auto", "keyboard", "touch", "mouse"].includes(preferences.inputMethod) ||
@@ -289,7 +300,7 @@ window.Cortex = {};
     setSettings(settings) {
       if (!validObject(settings)) throw new Error("preferences.scheduleInvalid");
       const next = { ...root.settings, ...sanitize(C.clone(settings)) };
-      const error = C.appearanceError(next) || C.practiceScheduleError(next) || C.readingPreferencesError(next);
+      const error = C.appearanceError(next) || C.practiceScheduleError(next) || C.routineSelectionError(next) || C.readingPreferencesError(next);
       if (error) throw new Error(error);
       root.settings = next;
       C.Reading?.sync();

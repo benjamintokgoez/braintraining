@@ -10,14 +10,19 @@
   const response0 = row => Array.isArray(row.response) ? row.response[0] : undefined;
   const omitted = row => !Array.isArray(row.response) || row.response.length === 0;
   const normalizedRows = rows => rows.some(row => row && typeof row === "object" && "excluded" in row) ? rows : S.exclude(rows);
-  const stackScenes = (top, bottom, gap = 12, width = Math.max(top.width || 420, bottom.width || 420, 420)) => ({
-    width,
+  const stackScenes = (top, bottom, gap = 18, width = Math.max(top.width || 420, bottom.width || 420, 420)) => ({
+    width, zoom: true,
     height: (top.height || 0) + gap + (bottom.height || 0),
     layers: [
       { scene: top, x: (width - (top.width || width)) / 2, y: 0, width: top.width || width, height: top.height || 0 },
       { scene: bottom, x: (width - (bottom.width || width)) / 2, y: (top.height || 0) + gap,
         width: bottom.width || width, height: bottom.height || 0 }
     ]
+  });
+  const besideScenes = (left, right, gap = 28) => ({
+    width: left.width + gap + right.width, height: Math.max(left.height, right.height), zoom: true,
+    layers: [{ scene: left, x: 0, y: 0, width: left.width, height: left.height },
+      { scene: right, x: left.width + gap, y: (left.height - right.height) / 2, width: right.width, height: right.height }]
   });
   const hashText = text => {
     let hash = 2166136261;
@@ -79,7 +84,7 @@
     g.restore();
   }
   const arrowScene = (direction, stop = false) => D.scene((g, w, h) => drawArrow(g, w, h, direction, stop), 420, 160);
-  const centeredTextScene = (key, size = 30, color) => D.text(C.t(key), size, color);
+  const centeredTextScene = key => D.prompt(C.t(key), { size: 28, color: "task-fg", lines: 3 });
 
   const stopPlan = (count, stopShare) => {
     const directions = C.shuffle(Array.from({ length: count }, (_, i) => i < Math.ceil(count / 2) ? 0 : 1));
@@ -164,33 +169,28 @@
     };
   };
   const digitSymbolLookupScene = mapping => D.scene((g, w, h) => {
-    g.fillStyle = D.palette["task-fg"];
-    g.font = '600 22px "Segoe UI", Aptos, Calibri, sans-serif';
-    g.fillText(C.t("stim.digitSymbol.lookup"), w / 2, 18, w - 24);
-    const top = 34, cell = 112, startX = (w - cell * 3) / 2;
+    g.fillStyle = D.palette["task-muted"];
+    g.font = `600 17px ${D.font}`;
+    g.fillText(C.t("stim.digitSymbol.lookup"), w / 2, 12, w - 24);
+    const top = 28, cellW = 114, cellH = 58, startX = (w - cellW * 3) / 2;
     mapping.pairs.forEach((pair, index) => {
       const col = index % 3, row = Math.floor(index / 3);
-      const x = startX + col * cell, y = top + row * 54;
-      g.fillStyle = D.palette["task-panel"];
-      g.strokeStyle = D.palette["stim-gray"];
-      g.lineWidth = 1.5;
-      g.fillRect(x + 3, y + 3, cell - 6, 48);
-      g.strokeRect(x + 3, y + 3, cell - 6, 48);
+      const x = startX + col * cellW, y = top + row * cellH;
+      D.panel(g, x + 3, y + 3, cellW - 6, cellH - 6, 13);
       g.fillStyle = D.palette["task-fg"];
-      g.font = '600 16px "Segoe UI", Aptos, Calibri, sans-serif';
-      g.fillText(C.number(pair.digit, 0), x + 22, y + 24);
-      drawGlyph(g, glyphById.get(pair.glyphId), x + 72, y + 26, 34);
+      g.font = `650 24px ${D.font}`;
+      g.fillText(C.number(pair.digit, 0), x + 28, y + cellH / 2 + 1);
+      drawGlyph(g, glyphById.get(pair.glyphId), x + 76, y + cellH / 2, 38);
     });
-  }, 420, 205);
+  }, 350, 206);
   const digitSymbolTargetScene = (mapping, digit) => D.scene((g, w, h) => {
-    g.fillStyle = D.palette["task-fg"];
-    g.font = '600 22px "Segoe UI", Aptos, Calibri, sans-serif';
-    g.fillText(C.t("stim.digitSymbol.target"), w / 2, 20, w - 24);
-    g.strokeStyle = D.palette["stim-blue"];
-    g.lineWidth = 2;
-    g.strokeRect(w / 2 - 70, 36, 140, 88);
-    drawGlyph(g, mapping.digitToGlyph.get(digit), w / 2, 82, 78, D.palette["stim-blue"]);
-  }, 420, 132);
+    g.fillStyle = D.palette["task-muted"];
+    g.font = `600 17px ${D.font}`;
+    g.fillText(C.t("stim.digitSymbol.target"), w / 2, 12, w - 8);
+    D.box(g, w / 2 - 68, 28, 136, 100, 22);
+    g.strokeStyle = D.palette["accent"]; g.lineWidth = 2.5; g.stroke();
+    drawGlyph(g, mapping.digitToGlyph.get(digit), w / 2, 78, 78, D.palette["accent"]);
+  }, 170, 132);
 
   S.ssrt = (rows, params = {}) => {
     const valid = S.eligible(normalizedRows(rows));
@@ -273,7 +273,7 @@
     async run(ctx) {
       const q = ctx.params, practice = ctx.phase === "practice";
       const title = centeredTextScene("stim.stopSignal.block");
-      const fixation = D.text("+", 34);
+      const fixation = D.text("+", 40);
       const panel = ctx.prepareOptions(D.options([C.t("response.left"), C.t("response.right")], TWO_KEYS));
       const goScenes = [arrowScene(0, false), arrowScene(1, false)];
       const stopScenes = [arrowScene(0, true), arrowScene(1, true)];
@@ -350,12 +350,12 @@
       const title = centeredTextScene("stim.axCpt.block");
       const panel = ctx.prepareOptions(D.options([C.t("response.target"), C.t("response.nonTarget")], TWO_KEYS));
       const cueScenes = {
-        A: D.text(C.t("stim.axCpt.cueA"), 66, D.palette["stim-blue"]),
-        B: D.text(C.t("stim.axCpt.cueB"), 66, D.palette["stim-blue"])
+        A: D.text(C.t("stim.axCpt.cueA"), 84, D.palette["stim-blue"]),
+        B: D.text(C.t("stim.axCpt.cueB"), 84, D.palette["stim-blue"])
       };
       const probeScenes = {
-        X: D.text(C.t("stim.axCpt.probeX"), 74, D.palette["stim-green"]),
-        Y: D.text(C.t("stim.axCpt.probeY"), 74, D.palette["stim-yellow"])
+        X: D.text(C.t("stim.axCpt.probeX"), 84, D.palette["stim-green"]),
+        Y: D.text(C.t("stim.axCpt.probeY"), 84, D.palette["stim-yellow"])
       };
       const items = practice ? C.shuffle(["AX", "AY", "BX", "BY", "AX", "AY", "BX", "BY"])
         .map(condition => ({ condition, cue: condition[0], probe: condition[1], isTarget: condition === "AX" }))
@@ -440,32 +440,32 @@
       const cueScenes = {
         parity: D.scene((g, w, h) => {
           g.fillStyle = D.palette["stim-blue"];
-          g.font = '600 34px "Segoe UI", Aptos, Calibri, sans-serif';
+          g.font = `650 36px ${D.font}`;
           g.fillText(C.t("stim.taskSwitching.parityCue"), w / 2, 46, w - 24);
           g.fillStyle = D.palette["task-fg"];
-          g.font = '500 20px "Segoe UI", Aptos, Calibri, sans-serif';
+          g.font = `500 20px ${D.font}`;
           g.fillText(C.t("stim.taskSwitching.parityLegend"), w / 2, 100, w - 30);
-        }, 420, 145),
+        }, 420, 145, true),
         magnitude: D.scene((g, w, h) => {
           g.fillStyle = D.palette["stim-yellow"];
-          g.font = '600 34px "Segoe UI", Aptos, Calibri, sans-serif';
+          g.font = `650 36px ${D.font}`;
           g.fillText(C.t("stim.taskSwitching.magnitudeCue"), w / 2, 46, w - 24);
           g.fillStyle = D.palette["task-fg"];
-          g.font = '500 20px "Segoe UI", Aptos, Calibri, sans-serif';
+          g.font = `500 20px ${D.font}`;
           g.fillText(C.t("stim.taskSwitching.magnitudeLegend"), w / 2, 100, w - 30);
-        }, 420, 145)
+        }, 420, 145, true)
       };
       const digitScenes = new Map();
       const itemScene = (rule, digit) => {
         const key = `${rule}:${digit}`;
         if (!digitScenes.has(key)) digitScenes.set(key, D.scene((g, w, h) => {
           g.fillStyle = D.palette[rule === "parity" ? "stim-blue" : "stim-yellow"];
-          g.font = '600 26px "Segoe UI", Aptos, Calibri, sans-serif';
+          g.font = `650 26px ${D.font}`;
           g.fillText(C.t(rule === "parity" ? "stim.taskSwitching.parityCue" : "stim.taskSwitching.magnitudeCue"), w / 2, 30, w - 24);
           g.fillStyle = D.palette["task-fg"];
-          g.font = '600 74px "Segoe UI", Aptos, Calibri, sans-serif';
+          g.font = `600 84px ${D.font}`;
           g.fillText(C.number(digit, 0), w / 2, 102, w - 24);
-        }, 420, 150));
+        }, 420, 150, true));
         return digitScenes.get(key);
       };
       const blocks = practice ? 1 : q.blocks;
@@ -551,9 +551,9 @@
       const panel = ctx.prepareOptions(DIGITS.map(digit => ({ value: digit, label: C.number(digit, 0), key: String(digit) })));
       const state = ctx.state("symbol-deadline", "deadline", { start: q.deadlineMs, min: 400, max: 5000 });
       const mapping = makeDigitSymbolMapping();
-      const lookup = digitSymbolLookupScene(mapping);
+      const lookup = digitSymbolLookupScene(mapping), arrange = ctx.w > ctx.h && ctx.h < 500 ? besideScenes : stackScenes;
       const targetScenes = Object.fromEntries(DIGITS.map(digit => [digit, digitSymbolTargetScene(mapping, digit)]));
-      const fullScenes = Object.fromEntries(DIGITS.map(digit => [digit, stackScenes(lookup, targetScenes[digit])]));
+      const fullScenes = Object.fromEntries(DIGITS.map(digit => [digit, arrange(lookup, targetScenes[digit])]));
       const recent = [];
       await ctx.show(title, 1200);
       await ctx.countdown();
@@ -576,7 +576,7 @@
             }
           });
           const feedbackMs = 150;
-          if (feedbackMs > 0) await ctx.show(ctx.feedbackImages[Number(row.correct)], feedbackMs);
+          if (feedbackMs > 0) await ctx.show(ctx.feedbackImages[Number(row.correct)], feedbackMs, panel);
         }
       } else {
         const plannedDigits = cycleValues(90, DIGITS);
@@ -614,7 +614,7 @@
           }
           if (ctx.mode === "training") {
             const feedbackMs = Math.min(150, Math.max(0, q.durationSeconds * 1000 - (C.now() - start)));
-            if (feedbackMs > 0) await ctx.show(ctx.feedbackImages[Number(row.correct)], feedbackMs);
+            if (feedbackMs > 0) await ctx.show(ctx.feedbackImages[Number(row.correct)], feedbackMs, panel);
           }
         }
       }

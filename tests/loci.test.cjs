@@ -42,9 +42,7 @@ test("memory catalogues contain concrete objects, editable familiar people and a
       assert.equal(new Set(items.map(item => item.label)).size, count);
       assert.ok(items.every(item => item.label && item.shortLabel && item.kind === itemSet));
       for (const item of items) {
-        const start = f.draws.length;
-        C.Loci.drawItem(item);
-        const labels = f.draws.slice(start).filter(draw => draw.method === "fillText").map(draw => draw.args[0]);
+        const labels = f.sceneDraws(C.Loci.drawItem(item)).filter(draw => draw.method === "fillText").map(draw => draw.args[0]);
         assert.ok(labels.includes(item.label), "The displayed item matches its stored label");
         if (itemSet === "objects") assert.ok(labels.includes(item.icon), "Every object has its own local illustration");
         if (itemSet === "cards") {
@@ -264,9 +262,7 @@ test("route and familiar-person validation reject duplicates, undersized lists a
   const names = Array.from({ length: 32 }, (_, index) => `Person ${index}`).join("\n");
   assert.equal(f.C.parameterError(task, { ...q, itemSet: "people", publicFigures: names }), null);
   const longName = "Wolfgang Amadeus Mozart Famous Classical Austrian Composer";
-  const start = f.draws.length;
-  f.C.Loci.drawItem({ kind: "people", label: longName });
-  const lines = f.draws.slice(start).filter(draw => draw.method === "fillText");
+  const lines = f.sceneDraws(f.C.Loci.drawItem({ kind: "people", label: longName })).filter(draw => draw.method === "fillText");
   assert.ok(lines.length > 1 && lines.length <= 3, "Long familiar names wrap instead of being flattened into a single line");
   assert.equal(lines.map(draw => draw.args[0]).join(" "), longName);
   assert.ok(lines.every(draw => draw.args[2] >= 140 && draw.args[2] <= 192));

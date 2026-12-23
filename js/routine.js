@@ -80,6 +80,49 @@
     }
     return routine;
   };
+  const selection = (preferences = C.Storage.getSettings()) => (preferences.routineCustom ? preferences.routineTasks || [] : [])
+    .map(taskById).filter(task => task && task.kind !== "journal");
+  // An exercise the person has already configured keeps that setup; otherwise it uses the short daily profile.
+  const ownParams = task => {
+    const own = C.Storage.getSettings().taskParams[task.id] && C.taskParams?.(task);
+    return own && !C.parameterError(task, own) ? own : null;
+  };
+  const paramsFor = task => ownParams(task) || { ...task.params, ...profiles[task.id] };
+  const createStep = (task, params) => {
+    const error = C.parameterError(task, params);
+    if (error) throw new Error(error);
+    return { taskId: task.id, params, estimatedMinutes: C.Routine.estimateMinutes(task, params),
+      sessionId: null, skipped: false, lastAttemptId: null };
+  };
+  const totalMinutes = steps => C.clamp(steps.reduce((sum, step) => sum + Math.ceil(step.estimatedMinutes), 0),
+    1, C.routineLimits.minutes);
+  const createRoutine = (minutes, steps, extra = {}) => ({ id: C.uid(), date: C.today(), createdAt: C.iso(),
+    completedAt: null, minutes, steps, ...extra });
+  const buildSelection = (tasks, budget = null) => {
+    let steps = tasks.map(task => createStep(task, paramsFor(task)));
+    if (budget !== null) {
+      // The exercises left alone longest come first, so missed days never starve part of a selection.
+      const latest = new Map();
+      for (const session of C.Storage.getSessions()) {
+        if (C.completedRound(session) && !latest.has(session.taskId)) latest.set(session.taskId, Date.parse(session.startedAt));
+      }
+      const queue = steps.map((step, index) => ({ step, index, last: latest.get(step.taskId) ?? -Infinity }))
+        .sort((a, b) => (a.last === b.last ? 0 : a.last - b.last) || a.index - b.index);
+      let used = 0;
+      steps = queue.filter(({ step }) => {
+        const next = used + Math.ceil(step.estimatedMinutes);
+        if (used && next > budget) return false;
+        used = next;
+        return true;
+      }).map(entry => entry.step);
+    }
+    return createRoutine(totalMinutes(steps), steps, { custom: true });
+  };
+  const plan = (preferences = C.Storage.getSettings()) => {
+    const tasks = selection(preferences);
+    return tasks.length ? buildSelection(tasks, preferences.routineRotate ? preferences.routineMinutes : null) :
+      build(preferences.routineMinutes);
+  };
   const build = minutes => {
     if (![10, 15, 20].includes(minutes)) throw new RangeError("Routine budget must be 10, 15 or 20 minutes");
     const day = Math.floor(Date.parse(`${C.today()}T12:00:00Z`) / 86400000);
@@ -93,15 +136,12 @@
     const steps = groups.map((group, index) => {
       const taskId = group.ids[(day + index) % group.ids.length];
       const task = taskById(taskId);
-      const params = { ...task.params, ...profiles[taskId] };
-      const error = C.parameterError(task, params);
-      if (error) throw new Error(error);
-      return { taskId, params, estimatedMinutes: C.Routine.estimateMinutes(task, params), sessionId: null, skipped: false, lastAttemptId: null };
+      return createStep(task, { ...task.params, ...profiles[taskId] });
     });
-    return { id: C.uid(), date: C.today(), createdAt: C.iso(), completedAt: null, minutes, steps };
+    return createRoutine(minutes, steps);
   };
   C.Routine = {
-    current, build, isDone, practiceKey, schedule, weekdays,
+    current, build, plan, selection, ownParams, paramsFor, isDone, practiceKey, schedule, weekdays,
     titleKey: () => schedule().titleKey,
     calendar(preferences = C.Storage.getSettings(), now = new Date(C.iso())) {
       const planned = schedule(preferences, now);
@@ -112,7 +152,8 @@
       return [
         "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//BBG//Practice Schedule//EN", "CALSCALE:GREGORIAN",
         "BEGIN:VEVENT", `UID:${C.uid()}@bbg`, `DTSTAMP:${stamp}`, `DTSTART:${start}`,
-        `DURATION:PT${preferences.routineMinutes ?? 10}M`,
+        `DURATION:PT${selection(preferences).length ? plan({ ...C.Storage.getSettings(), ...preferences }).minutes :
+          preferences.routineMinutes ?? 10}M`,
         `RRULE:FREQ=WEEKLY;BYDAY=${weekdays.filter(day => planned.days.includes(day)).map(day => dayCodes[day]).join(",")};WKST=MO`,
         `SUMMARY:${calendarText(`${C.t("app.title")} - ${C.t(planned.titleKey)}`)}`,
         `DESCRIPTION:${calendarText(C.t("preferences.calendarDescription"))}`,
@@ -120,9 +161,9 @@
         `DESCRIPTION:${calendarText(C.t("reminders.body"))}`, "END:VALARM", "END:VEVENT", "END:VCALENDAR", ""
       ].map(foldCalendarLine).join("\r\n");
     },
-    preview: () => current() || build(C.Storage.getSettings().routineMinutes),
+    preview: () => current() || plan(),
     start() {
-      const routine = current() || build(C.Storage.getSettings().routineMinutes);
+      const routine = current() || plan();
       C.Storage.setRoutine(routine);
       return routine;
     },
@@ -142,6 +183,21 @@
       if (C.completedRound(summary)) step.sessionId = summary.id;
       if (isDone(routine)) routine.completedAt = C.iso();
       return routine;
+    },
+    // An edited selection replaces today's unfinished rounds. Finished and skipped rounds stay as they are.
+    replan() {
+      const routine = current();
+      if (!routine) return "today";
+      if (isDone(routine)) return "tomorrow";
+      const kept = routine.steps.filter(step => step.sessionId || step.skipped);
+      if (!kept.length) { C.Storage.setRoutine(null); return "today"; }
+      const ids = new Set(kept.map(step => step.taskId)), fresh = plan();
+      routine.steps = [...kept, ...fresh.steps.filter(step => !ids.has(step.taskId))];
+      routine.custom = Boolean(fresh.custom);
+      routine.minutes = routine.custom ? totalMinutes(routine.steps) : fresh.minutes;
+      if (isDone(routine)) routine.completedAt = C.iso();
+      C.Storage.setRoutine(routine);
+      return "today";
     },
     skip() {
       const next = this.next();

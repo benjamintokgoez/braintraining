@@ -8,22 +8,26 @@ const { session } = require("./helpers/session.cjs");
 
 const timedIds = fixture().C.Tasks.filter(task => task.kind !== "journal").map(task => task.id);
 const conflictIds = ["stroop-squared", "flanker-squared", "simon-squared"];
-const correctedProtocols = [...conflictIds, "mental-arithmetic", "pvt-b", "visual-arrays"];
+const correctedProtocols = [...conflictIds, "mental-arithmetic", "pvt-b", "visual-arrays", "antisaccade"];
 const processingIds = ["symmetry-span", "operation-span"];
 
 for (const id of timedIds) {
   test(`${id}: wrong answers and omissions follow the scoring and assessment contracts`, async () => {
     for (const mode of ["training", "assessment"]) for (const responseMode of ["wrong", "omit"]) {
       const f = fixture({ autoSpeech: true, seed: 21 }), C = f.C;
-      const text = C.Draw.text.bind(C.Draw);
-      C.Draw.text = (...args) => Object.assign(text(...args), { auditText: String(args[0]) });
       const task = C.Tasks.find(task => task.id === id), ctx = f.runner(mode, "keyboard", task);
       if (id === "dual-nback") assert.equal(await C.Audio.unlock("en", "letters"), true);
+      const wording = [C.t("runner.correct"), C.t("runner.incorrect")];
+      const showsFeedback = scene => Boolean(scene) && f.sceneDraws(scene).some(draw =>
+        draw.method === "fillText" && wording.includes(draw.args[0]));
+      assert.ok(ctx.feedbackImages.every(showsFeedback), "The check below recognizes both feedback pictures");
       let feedback = 0;
-      const show = ctx.show.bind(ctx);
-      ctx.show = (...args) => {
-        if ([C.t("runner.correct"), C.t("runner.incorrect")].includes(args[0]?.auditText)) feedback++;
-        return show(...args);
+      const paint = ctx.paint.bind(ctx), checked = new Map(ctx.feedbackImages.map(scene => [scene, true]));
+      ctx.paint = (...args) => {
+        const scene = args[0];
+        if (scene && !scene.svg && !checked.has(scene)) checked.set(scene, showsFeedback(scene));
+        if (checked.get(scene)) feedback++;
+        return paint(...args);
       };
       const extra = await playTask(f, ctx, { responseMode });
       const rows = C.Stats.exclude(ctx.trials), eligible = C.Stats.eligible(rows);
@@ -39,6 +43,9 @@ for (const id of timedIds) {
         assert.equal(score.stopAccuracy, 1);
       } else {
         assert.ok(eligible.every(row => !row.correct), `${mode}/${responseMode}: no accidental correct answer`);
+      }
+      if (mode === "training" && responseMode === "wrong" && conflictIds.includes(id)) {
+        assert.ok(feedback > 0, "Training shows correctness, so a silent assessment is a real difference");
       }
       if (mode === "assessment") {
         assert.equal(feedback, 0, "Main assessments never display correctness");
@@ -122,8 +129,8 @@ test("arithmetic expressions honor both operand bounds and independently calcula
 function observeScenes(f) {
   const scene = f.C.Draw.scene.bind(f.C.Draw);
   f.C.Draw.scene = (...args) => {
-    const start = f.draws.length, result = scene(...args);
-    return Object.assign(result, { auditDraws: f.draws.slice(start) });
+    const result = scene(...args);
+    return Object.defineProperty(result, "auditDraws", { get: () => f.sceneDraws(result) });
   };
 }
 
@@ -228,15 +235,16 @@ test("visual arrays retain the same on-screen position and scale through exposur
     const f = fixture({ width, height, touch: width < 1000 }), C = f.C;
     const task = C.Tasks.find(task => task.id === "visual-arrays");
     const ctx = f.runner("assessment", width < 1000 ? "touch" : "keyboard", task, { ...task.params, trials: 24 });
-    const paint = ctx.paint.bind(ctx), trial = ctx.trial.bind(ctx);
-    let spec, placements;
+    const paint = ctx.paint.bind(ctx), trial = ctx.trial.bind(ctx), place = C.Draw.place.bind(C.Draw);
+    let spec, placements, drawing;
+    C.Draw.place = (g, scene, ...box) => { drawing = { scene, box }; return place(g, scene, ...box); };
     ctx.paint = (...args) => {
-      const before = f.draws.length;
+      drawing = null;
       paint(...args);
       const index = [spec?.phases[0].scene, spec?.phases[1].scene, spec?.scene].indexOf(args[0]);
       if (index < 0) return;
-      const drawing = f.draws.slice(before).find(draw => draw.method === "drawImage" && draw.args[0] === args[0]);
-      placements[index] = drawing.args.slice(1);
+      assert.equal(drawing.scene, args[0]);
+      placements[index] = drawing.box;
       if (index < 2) assert.equal(ctx.controls.hidden, true, "Answer controls remain hidden before the probe");
       else assert.equal(ctx.controls.hidden, false, "Answer controls appear for the probe");
     };

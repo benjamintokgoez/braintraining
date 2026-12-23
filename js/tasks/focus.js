@@ -35,7 +35,6 @@
       const usePosition = q.variant !== "audio", useAudio = ["dual", "audio"].includes(q.variant);
       const state = ctx.state(useAudio ? `n|${C.Audio.stimulusSet}` : "n", "stepwise", { start: q.n, min: 1, max: 9 });
       const arithmetic = q.variant === "arithmetic";
-      const feedbackImages = ["runner.incorrect", "runner.correct"].map(key => D.text(C.t(key), 36));
       const panel = ctx.prepareOptions([
         ...(usePosition ? [{ value: 0, label: C.t(arithmetic ? "response.match" : "response.position"), key: "a" }] : []),
         ...(useAudio ? [{ value: 1, label: C.t("response.audio"), key: "l" }] : [])
@@ -50,8 +49,8 @@
           q.lureShare, arithmetic ? q.operand : 0);
         const audio = nbackStream(n, count, audioTargets, [0,1,2,3,4,5,6,7], q.lureShare);
         const sounds = useAudio ? C.Audio.prepare(audio.values, ctx.language, q.audioStimuli) : [];
-        const scenes = position.values.map(value => usePosition ? arithmetic ? D.text(C.number(value)) : D.grid(3, [value]) : ctx.blank);
-        const title = D.text(C.t("stim.nbackLevel", { n: C.number(n), variant: C.t(`choice.${q.variant}`) }), 30);
+        const scenes = position.values.map(value => usePosition ? arithmetic ? D.text(C.number(value), 96) : D.grid(3, [value]) : ctx.blank);
+        const title = D.prompt(C.t("stim.nbackLevel", { n: C.number(n), variant: C.t(`choice.${q.variant}`) }), { size: 28, color: "task-fg" });
         await ctx.show(title, 1500);
         await ctx.countdown();
         const rows = [];
@@ -59,7 +58,7 @@
           let playback;
           rows.push(await ctx.trial({
             scene: scenes[i], panel, deadline: q.stimulusMs + q.isiMs, visibleMs: q.stimulusMs, multi: true,
-            noFeedback: i < n, feedbackImages, responseEnabled: i >= n,
+            noFeedback: i < n, responseEnabled: i >= n,
             responseHeading: C.t("runner.nbackItem", { item: C.number(i + 1), count: C.number(count), n: C.number(n) }),
             meta: { block, index: i, n, unscored: i < n, position: position.values[i], audio: audio.values[i],
               positionTarget: positions.has(i), audioTarget: audioTargets.has(i),
@@ -111,6 +110,7 @@
       const practice = ctx.phase === "practice", q = ctx.params;
       const centralPanel = options(ctx, ["a","l"], ["response.car","response.truck"]);
       const radialPanel = ctx.prepareOptions(D.options(Array.from({ length: 8 }, (_, i) => String(i + 1))), "radial");
+      const vehiclePrompt = D.prompt(C.t("stim.ufov.vehicleQuestion")), locationPrompt = D.prompt(C.t("stim.ufov.locationQuestion"), { width: 150, size: 18, lines: 3 });
       const mask = D.mask(), thresholds = {};
       const kinds = ["central", "divided", "selective"];
       for (let subtest = 0; subtest < 3; subtest++) {
@@ -141,23 +141,23 @@
         });
         const fixedDurations = C.shuffle(Array.from({ length: count }, (_, i) =>
           q.durationMinMs * (q.durationMaxMs / q.durationMinMs) ** ((i % q.assessmentLevels) / (q.assessmentLevels - 1))));
-        const title = D.text(C.t(`stim.ufov.${kinds[subtest]}`), 30);
+        const title = D.prompt(C.t(`stim.ufov.${kinds[subtest]}`), { size: 28, color: "task-fg" });
         await ctx.show(title, 1500);
         await ctx.countdown();
         for (let index = 0; index < stimuli.length; index++) {
           const item = stimuli[index];
           const duration = practice ? q.durationMs : ctx.mode === "assessment" ? fixedDurations[index] : state.state.value;
           const row = await ctx.trial({ phases: [{ scene: item.scene, ms: duration, stimulus: true }, { scene: mask, ms: 100 }],
-            scene: ctx.blank, panel: centralPanel, deadline: q.responseMs, answer: item.truck, noFeedback: subtest > 0,
+            scene: vehiclePrompt, panel: centralPanel, deadline: q.responseMs, answer: item.truck, noFeedback: subtest > 0,
             meta: { subtest: kinds[subtest], condition: subtest, durationMs: duration, truck: item.truck, location: item.location } });
           if (subtest > 0) {
-            const peripheral = await ctx.trial({ scene: ctx.blank, panel: radialPanel, deadline: q.responseMs,
+            const peripheral = await ctx.trial({ scene: locationPrompt, panel: radialPanel, deadline: q.responseMs,
               answer: item.location, noRecord: true });
             row.centralCorrect = row.correct; row.peripheralCorrect = peripheral.correct;
             row.peripheralResponse = peripheral.response; row.peripheralRtMs = peripheral.rtMs;
             row.forcedExclusion = S.exclude([peripheral])[0].excluded;
             row.correct = row.correct && peripheral.correct;
-            if (ctx.mode === "training" || practice) await ctx.show(ctx.feedbackImages[Number(row.correct)], 250);
+            if (ctx.mode === "training" || practice) await ctx.show(ctx.feedbackImages[Number(row.correct)], 250, null, centralPanel);
           }
           ctx.adapt(state, { correct: row.correct && !S.exclude([row])[0].excluded });
         }
@@ -197,14 +197,14 @@
               const word = C.rand(0, 3), color = congruent ? word : C.pick([0,1,2,3].filter(n => n !== word));
               target = rule === "word" ? word : color; alternate = C.pick([0,1,2,3].filter(n => n !== target));
               signature = `${word}-${color}`;
-              if (!cache.has(signature)) cache.set(signature, D.text(C.t(`color.${word}`).toUpperCase(), 52, D.palette[ink[color]]));
+              if (!cache.has(signature)) cache.set(signature, D.text(C.t(`color.${word}`).toUpperCase(), 60, D.palette[ink[color]]));
               scene = cache.get(signature);
               labels = [target, alternate].map(value => C.t(`color.${value}`));
             } else if (id === "flanker-squared") {
               target = C.rand(0, 1); alternate = 1 - target;
               const middle = target ? ">" : "<", side = congruent ? middle : target ? "<" : ">";
               signature = `${middle}${side}`;
-              if (!cache.has(signature)) cache.set(signature, D.text(`${side}${side}${middle}${side}${side}`, 60));
+              if (!cache.has(signature)) cache.set(signature, D.text(`${side}${side}${middle}${side}${side}`, 72, undefined, false));
               scene = cache.get(signature); labels = [target, alternate].map(n => n ? ">" : "<");
             } else {
               target = C.rand(0, 1); alternate = 1 - target;
@@ -224,7 +224,7 @@
             if (!cache.has(panelKey)) cache.set(panelKey, ctx.prepareOptions(D.options(optionLabels, keys)));
             return { scene, panel: cache.get(panelKey), answer, congruent, rule };
           };
-          const instruction = D.text(C.t(id === "stroop-squared" ? `response.${rule}` : "response.choose"), 30);
+          const instruction = D.prompt(C.t(id === "stroop-squared" ? `response.${rule}` : "response.choose"), { size: 28, color: "task-fg" });
           await ctx.show(instruction, 1500);
           await ctx.countdown();
           const start = C.now(), recent = [];
@@ -239,7 +239,7 @@
             recent.push(row);
             if (ctx.mode === "training" || practice) {
               const feedbackTime = Math.min(200, practice ? 200 : 90000 - (C.now() - start));
-              if (feedbackTime > 0) await ctx.show(ctx.feedbackImages[Number(row.correct)], feedbackTime);
+              if (feedbackTime > 0) await ctx.show(ctx.feedbackImages[Number(row.correct)], feedbackTime, item.panel);
             }
             if (recent.length === 10) {
               const eligible = S.exclude(recent);
@@ -261,17 +261,22 @@
   C.define("antisaccade", "attention", { trials: p(72, 24, 144), fixationMinMs: p(1000, 500, 3000, 100),
     fixationMaxMs: p(3000, 1000, 5000, 100), cueMs: p(100, 16, 200), targetMs: p(100, 16, 200),
     responseMs: p(3000, 1000, 10000, 100) }, {
-    touchSupport: "degraded", landscape: true, staircase: "oneUpThreeDown", primaryMetric: "accuracy",
+    touchSupport: "degraded", landscape: true, staircase: "oneUpThreeDown", primaryMetric: "accuracy", protocolVersion: 3,
     async run(ctx) {
       const q = ctx.params, practice = ctx.phase === "practice";
       const state = ctx.state("target", "oneUpThreeDown", { start: q.targetMs, min: 16, max: 200 });
       const panel = ctx.prepareOptions(D.options(["B","P","R"], ["b","p","r"]));
-      const fixation = D.text("+", 30), mask = D.text("###                 ###", 36);
+      const fixation = D.text("+", 34, undefined, false);
+      // The mask has to cover both possible letter positions, or the letter can still be read from its after-image.
+      const mask = D.scene((g, w, h) => {
+        g.font = "bold 40px ui-monospace, Consolas, monospace";
+        for (const x of [.15, .85]) g.fillText("##", w * x, h / 2);
+      }, 500, 140);
       const items = Array.from({ length: practice ? 8 : q.trials }, () => {
         const side = C.rand(0, 1), answer = C.rand(0, 2);
         const cue = D.scene((g, w, h) => { g.fillRect(w * (side ? .85 : .15) - 8, h / 2 - 8, 16, 16); }, 500, 140);
         const target = D.scene((g, w, h) => {
-          g.font = "bold 32px monospace"; g.fillText(["B","P","R"][answer], w * (side ? .15 : .85), h / 2);
+          g.font = "bold 32px ui-monospace, Consolas, monospace"; g.fillText(["B","P","R"][answer], w * (side ? .15 : .85), h / 2);
         }, 500, 140);
         return { side, answer, cue, target, fixationMs: C.rand(q.fixationMinMs, Math.max(q.fixationMinMs, q.fixationMaxMs)) };
       });

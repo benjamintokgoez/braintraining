@@ -74,7 +74,7 @@
         { count: C.number(bin.count), predicted: percent(bin.meanProbability), observed: percent(bin.observedFrequency) })}</title></circle>`;
     svg += `<text x="${width / 2}" y="272" text-anchor="middle">${text("forecast.predicted")}</text>
       <text x="64" y="23">${text("forecast.observed")}</text></svg>`;
-    return `<div class="chart-scroll">${svg}</div>`;
+    return `<div class="chart-scroll calibration-chart">${svg}</div>`;
   }
   function exportForecasts() {
     const fields = ["id","claim","topic","probability","resolveBy","createdAt","language","status","outcome","resolvedAt","conflictOf"];

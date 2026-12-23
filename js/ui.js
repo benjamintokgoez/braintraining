@@ -14,7 +14,7 @@
   let filterDevice = C.device(), filterInput = C.input, overlay = false, historyMode = "training", historyPage = 0;
   let selectedJourneyKey = null, journeyMetric = null;
   let libraryDomain = "all", librarySearch = "", favoritesOnly = false, startVersion = 0;
-  let appearancePreview = null;
+  let appearancePreview = null, trainingDraft = null;
   const dialogOpeners = new WeakMap();
   function showDialog(dialog, opener) {
     if (dialog.open) return;
@@ -36,32 +36,13 @@
     attention: '<circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/>',
     reasoning: '<path d="m12 3 9 5v8l-9 5-9-5V8Zm0 10 9-5M12 13 3 8m9 5v8"/>',
     learning: '<path d="M12 21V11M12 15C5 15 3 10 3 5c6 0 9 3 9 10Zm0-4c0-5 3-8 9-8 0 5-3 8-9 8Z"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    tune: '<path d="M4 7h9m5 0h2M4 17h2m5 0h9"/><circle cx="15.5" cy="7" r="2.5"/><circle cx="8.5" cy="17" r="2.5"/>',
     calibration: '<path d="M4 18a9 9 0 1 1 16 0M12 13l5-6M5 12h2m10 0h2M12 3v2"/><circle cx="12" cy="13" r="2"/>'
   }[name] || ""}</svg>`;
   const category = task => ["processing-speed", "vigilance", "attention"].includes(task.domain) ? "attention" : task.domain;
   const domainIcon = domain => icon(domain === "working-memory" ? "memory" : domain);
   const domainLabel = task => `<span class="task-domain">${domainIcon(category(task))}${text(`domain.${task.domain}`)}</span>`;
-  const orbitArt = () => `<svg class="orbit-art" viewBox="0 0 320 320" aria-hidden="true">
-    <circle class="orbit-field" cx="160" cy="160" r="124"/>
-    <circle cx="160" cy="160" r="144" stroke-dasharray="2 8"/>
-    <path d="M16 160h20m248 0h20M160 16v20m0 248v20M38 38h12m-6-6v12m226 232h12m-6-6v12"/>
-    <circle cx="160" cy="160" r="108"/><circle cx="160" cy="160" r="84"/>
-    <g class="orbit-reasoning">
-      <ellipse cx="160" cy="160" rx="52" ry="108"/>
-      <ellipse cx="160" cy="160" rx="24" ry="108"/>
-      <path d="M52 160h216M65 110h190M65 210h190"/>
-    </g>
-    <ellipse class="orbit-memory" cx="160" cy="160" rx="116" ry="48" transform="rotate(-38 160 160)" stroke-width="2"/>
-    <ellipse class="orbit-attention" cx="160" cy="160" rx="116" ry="48" transform="rotate(38 160 160)" stroke-width="2"/>
-    <path d="m82 224 78-64 78 64M82 96l78 64 78-64" stroke-dasharray="3 5"/>
-    <circle class="orbit-node" cx="160" cy="52" r="7"/>
-    <circle class="orbit-node memory" cx="82" cy="224" r="8"/>
-    <circle class="orbit-node memory" cx="238" cy="96" r="6"/>
-    <circle class="orbit-node attention" cx="82" cy="96" r="6"/>
-    <circle class="orbit-node attention" cx="238" cy="224" r="8"/>
-    <circle class="orbit-node" cx="160" cy="160" r="10"/>
-    <circle class="orbit-node" cx="160" cy="268" r="5"/>
-  </svg>`;
   const taskTitle = (task, params) => task.id === "dual-nback" && params ?
     C.t(`nback.name.${params.variant}`) : task.id === "tower-london" && params?.planningMode === "mental" ?
       C.t("tower.mental.name") : C.t(task.nameKey);
@@ -94,6 +75,9 @@
     close.addEventListener("click", () => item.remove());
     item.append(message, close); container.append(item);
   };
+  const clearNotices = () => document.querySelectorAll("#notifications .notice:not(.warning)").forEach(item => {
+    if (item.dataset.shown) item.remove(); else item.dataset.shown = "true";
+  });
   const cooldown = taskId => {
     const latest = C.Storage.getSessions(taskId, { mode: "assessment" }).find(session => !session.invalid && !session.practiceOnly);
     if (!latest) return null;
@@ -145,7 +129,7 @@
     document.querySelectorAll("[data-i18n]").forEach(node => { node.textContent = C.t(node.dataset.i18n); });
     document.querySelectorAll("[data-i18n-aria]").forEach(node => node.setAttribute("aria-label", C.t(node.dataset.i18nAria)));
     const route = (location.hash.slice(1) || "home").split("/")[0];
-    const section = ["routine", "home"].includes(route) ? "home" : ["task", "library"].includes(route) ? "library" :
+    const section = ["routine", "training", "home"].includes(route) ? "home" : ["task", "library"].includes(route) ? "library" :
       ["session", "results", "reliability"].includes(route) ? "results" : route;
     document.querySelectorAll("nav a").forEach(link => {
       if (link.hash === `#${section}` || link.hash === `#${route}`) link.setAttribute("aria-current", "page");
@@ -171,14 +155,16 @@
       <span>${esc(new Intl.DateTimeFormat(C.language, { weekday: "short" }).format(day.date))}</span>
       <span class="day-dot" aria-label="${esc(new Intl.DateTimeFormat(C.language, { dateStyle: "full" }).format(day.date))}:
         ${text(day.done ? "home.practiced" : "home.notPracticed")}">${day.done ? icon("check") : '<span aria-hidden="true"></span>'}</span></li>`).join("")}</ol>`;
-  const planHTML = routine => `<ol class="routine-list">${routine.steps.map((step, index) => {
+  const minutesLabel = step => text("routine.approxMinutes", { count: C.number(Math.ceil(step.estimatedMinutes), 0) });
+  const planHTML = routine => `<ol class="routine-list" style="--columns: ${[4, 7, 8].includes(routine.steps.length) || routine.steps.length > 9 ? 4 : 3}">${routine.steps.map((step, index) => {
     const task = taskById(step.taskId);
     return `<li data-domain="${esc(category(task))}" class="${step.sessionId ? "completed" : step.skipped ? "skipped" : ""}">
-      <span class="step-number" aria-hidden="true">${step.sessionId ? icon("check") : index + 1}</span>
+      <span class="step-number" aria-hidden="true">${step.sessionId ? icon("check") : index + 1}</span>${C.Art.task(task.id)}
       <div><strong>${esc(taskTitle(task, step.params))}</strong><span class="muted">${text(`domain.${task.domain}`)}</span></div>
-      <span class="step-meta">${step.sessionId ? text("routine.done") : step.skipped ? text("routine.skipped") :
-        text("routine.approxMinutes", { count: C.number(Math.ceil(step.estimatedMinutes), 0) })}</span></li>`;
+      <span class="step-meta">${step.sessionId ? text("routine.done") : step.skipped ? text("routine.skipped") : minutesLabel(step)}</span></li>`;
   }).join("")}</ol>`;
+  const progressHTML = (routine, current = -1) => `<ol class="step-progress" aria-hidden="true">${routine.steps.map((step, index) =>
+    `<li class="${step.sessionId ? "completed" : step.skipped ? "skipped" : index === current ? "current" : ""}"></li>`).join("")}</ol>`;
   async function refreshReading(retry = false) {
     const content = document.getElementById("daily-reading-content");
     if (!content || C.active || C.starting || document.hidden) return;
@@ -232,26 +218,26 @@
     const saved = C.Routine.current(), done = saved && C.Routine.isDone(saved);
     const planned = C.Routine.schedule();
     const completed = routine.steps.filter(step => step.sessionId).length;
-    app().innerHTML = `<section class="hero morning-hero"><div class="hero-copy"><span class="eyebrow">${esc(new Intl.DateTimeFormat(C.language,
+    const own = C.Routine.selection().length > 0;
+    const intro = done ? "routine.finishedCount" : saved ? "routine.resumeHelp" :
+      !own ? "routine.intro" : settings().routineRotate ? "routine.introRotate" : "routine.introOwn";
+    app().innerHTML = `<section class="hero today-head"><span class="eyebrow">${esc(new Intl.DateTimeFormat(C.language,
       { weekday: "long", month: "long", day: "numeric" }).format(new Date(`${C.today()}T12:00:00`)))}</span>
-      <h1>${text(done ? "home.finishedTitle" : "home.title")}</h1><p>${text(done ? "home.finishedHelp" : "home.subtitle")}</p>
-      <div class="hero-domains">${["working-memory", "attention", "reasoning"].map(domain =>
-        `<span data-domain="${domain}">${domainIcon(domain)}${text(`domain.${domain}`)}</span>`).join("")}</div>
-      </div>${orbitArt()}</section>
+      <h1>${text(done ? "home.finishedTitle" : "home.title")}</h1>${done ? `<p>${text("home.finishedHelp")}</p>` : ""}</section>
       <div class="morning-grid"><div class="stack morning-practice"><section class="card routine-card"><div class="section-heading"><div>
       <span class="eyebrow">${text("routine.eyebrow")}</span><h2>${text(planned.titleKey)}</h2></div>
       <span class="tag">${icon("clock")}${minutes(routine.minutes)}</span></div>
-      ${scheduleHTML(planned)}
-      <p class="muted">${text(done ? "routine.finishedCount" : saved ? "routine.resumeHelp" : "routine.intro",
-        { done: C.number(completed), total: C.number(routine.steps.length) })}</p>${planHTML(routine)}
+      <p class="muted routine-intro">${text(intro, { done: C.number(completed), total: C.number(routine.steps.length) })}</p>
+      ${saved ? progressHTML(routine, done ? -1 : C.Routine.next(routine).index) : ""}
       <div class="actions"><button class="primary" id="start-routine">${text(done ? "routine.review" :
         saved ? "routine.resume" : planned.days.length && !planned.scheduledToday ? "routine.optionalStart" :
           "routine.start")}${icon("arrow")}</button>
-      ${!saved ? `<button id="routine-preferences" class="secondary">${text("routine.adjust")}</button>` : ""}</div>
+      <a href="#training" id="choose-exercises" class="button secondary">${icon("tune")}${text("training.open")}</a></div>
+      ${planHTML(routine)}${scheduleHTML(planned)}
       <p class="fine-print">${text("routine.estimateNote")}</p></section>
-      <section class="card quiet-card"><div class="library-symbol" aria-hidden="true">${["working-memory", "attention", "learning"].map(domain =>
-        `<span data-domain="${domain}">${domainIcon(domain)}</span>`).join("")}</div>
-      <h3>${text("home.pickTitle")}</h3><p class="muted">${text("home.pickHelp")}</p>
+      <section class="card quiet-card"><div class="art-row" aria-hidden="true">${["symmetry-span", "stroop-squared", "number-series",
+        "mental-rotation", "paired-associates", "task-switching"].map(C.Art.task).join("")}</div>
+      <h2>${text("home.pickTitle")}</h2><p class="muted">${text("home.pickHelp")}</p>
       <a href="#library" class="button secondary">${text("home.explore")}</a></section></div>
       <aside class="stack morning-sidebar">
       <section id="daily-reading" class="card daily-reading" aria-labelledby="daily-reading-heading">
@@ -263,9 +249,8 @@
       <section class="card consistency-card"><span class="eyebrow">${text("home.week")}</span>
       <h2>${text("home.practiceDays", { count: C.number(activity.count) })}</h2>${weekHTML(activity)}
       <p class="muted">${text("home.consistency")}</p></section></aside></div>
-      <p class="home-perspective">${text("home.perspective")} <a href="#about">${text("home.evidenceLink")}</a></p>`;
+      <p class="home-perspective">${text("home.subtitle")} ${text("home.perspective")} <a href="#about">${text("home.evidenceLink")}</a></p>`;
     document.getElementById("start-routine").onclick = () => { C.Reading.cancel(); C.Routine.start(); location.hash = "routine"; };
-    document.getElementById("routine-preferences")?.addEventListener("click", openPreferences);
     document.getElementById("reading-settings").onclick = event => {
       openPreferences(event); document.getElementById("daily-reading-preferences")?.scrollIntoView({ block: "nearest" });
     };
@@ -275,13 +260,15 @@
     const q = taskParams(task), favorite = settings().favorites.includes(task.id);
     const next = settings().mode === "assessment" && task.supportsAssessment ? cooldown(task.id) : null;
     const estimate = C.Routine.estimateMinutes(task, q);
-    return `<article class="card task-card" data-domain="${esc(category(task))}"><div class="task-card-heading">${domainLabel(task)}
-      <button class="favorite-button secondary" data-favorite="${task.id}" aria-pressed="${favorite}"
+    return `<article class="card task-card" data-domain="${esc(category(task))}">
+      <a class="art-link" href="#task/${task.id}" tabindex="-1" aria-hidden="true">${C.Art.task(task.id)}</a>
+      <div class="task-card-heading">${domainLabel(task)}
+      <button class="favorite-button" data-favorite="${task.id}" aria-pressed="${favorite}"
         aria-label="${text(favorite ? "library.unsave" : "library.save", { name: C.t(task.nameKey) })}">${icon("star")}</button></div>
-      <h3 class="task-title">${esc(taskTitle(task, q))}</h3><p class="task-desc">${text(task.descKey)}</p>
+      <h3 class="task-title">${esc(taskTitle(task, q))}</h3>
       <div class="task-tags"><span class="tag">${estimate === null ? text("library.untimed") :
         text("routine.approxMinutes", { count: C.number(estimate) })}</span>${task.touchSupport === "degraded" ?
-        `<span class="tag">${text("library.timingSensitive")}</span>` : ""}</div>
+        `<span class="tag">${text("library.timingSensitive")}</span>` : ""}</div><p class="task-desc">${text(task.descKey)}</p>
       <div class="task-actions"><span class="muted">${task.kind === "journal" ? text("forecast.count",
         { count: C.number(task.exposureCount()) }) : text("library.roundCount", { count: C.number(counts[task.id] || 0) })}</span>
       <a class="button secondary" href="#task/${task.id}">${text(next ? "common.view" : task.startKey || "common.start")}</a></div>
@@ -303,8 +290,10 @@
     });
   }
   function library() {
-    app().innerHTML = `<section class="hero"><span class="eyebrow">${text("nav.library")}</span><h1>${text("library.title")}</h1>
-      <p>${text("library.subtitle")}</p></section><div class="library-toolbar">
+    app().innerHTML = `<section class="hero"><h1>${text("library.title")}</h1>
+      <p>${text("library.subtitle")}</p></section><section class="plan-strip" aria-label="${text("training.title")}"><div>
+      <strong>${text("training.title")}</strong><span class="muted">${planSummary()}</span></div>
+      <a href="#training" class="button secondary">${icon("tune")}${text("training.open")}</a></section><div class="library-toolbar">
       <label class="field search-field"><span class="visually-hidden">${text("library.search")}</span>
       <input id="task-search" type="search" placeholder="${text("library.search")}" value="${esc(librarySearch)}"></label>
       ${modeButtons()}<button id="favorites-only" class="secondary" aria-pressed="${favoritesOnly}">${icon("star")}${text("library.saved")}</button></div>
@@ -318,6 +307,93 @@
     document.getElementById("favorites-only").onclick = () => {
       favoritesOnly = !favoritesOnly; library(); document.getElementById("favorites-only").focus();
     };
+  }
+  const perDay = preferences => text("training.perDay", { minutes: C.t("routine.minutes", { count: C.number(preferences.routineMinutes) }) });
+  function planSummary(preferences = settings()) {
+    const tasks = C.Routine.selection(preferences);
+    if (!tasks.length) return `${text("training.mix")} · ${perDay(preferences)}`;
+    const total = tasks.reduce((sum, task) => sum + C.Routine.estimateMinutes(task, C.Routine.paramsFor(task)), 0);
+    const rotate = preferences.routineRotate && total > preferences.routineMinutes;
+    return `${text("library.count", { count: C.number(tasks.length) })} · ${text(rotate ? "training.summaryRotate" : "routine.approxMinutes", {
+      minutes: C.t("routine.minutes", { count: C.number(preferences.routineMinutes) }), count: C.number(total) })}`;
+  }
+  function training(taskId = "") {
+    const saved = settings(), known = saved.routineTasks.filter(id => taskById(id) && taskById(id).kind !== "journal");
+    const mix = () => C.Routine.build(trainingDraft.minutes).steps.map(step => step.taskId);
+    trainingDraft = { own: C.Routine.selection(saved).length > 0, rotate: saved.routineRotate, minutes: saved.routineMinutes, tasks: known };
+    if (taskById(taskId) && taskById(taskId).kind !== "journal") {
+      if (!trainingDraft.tasks.length) trainingDraft.tasks = mix();
+      if (!trainingDraft.tasks.includes(taskId)) trainingDraft.tasks.push(taskId);
+      trainingDraft.own = true;
+    }
+    const choice = (name, value, title, help, checked, compact = false) => `<label class="choice-card ${compact ? "compact" : ""}">
+      <input type="radio" name="${name}" value="${value}" ${checked ? "checked" : ""}><strong>${title}</strong><span>${help}</span></label>`;
+    const domains = ["working-memory", "attention", "reasoning", "learning"].map(domain =>
+      ({ domain, tasks: C.Tasks.filter(task => task.kind !== "journal" && category(task) === domain) }));
+    app().innerHTML = `<form id="training-form" class="training-form"><a class="back-link" href="#home">${text("routine.returnHome")}</a>
+      <section class="hero"><h1>${text("training.title")}</h1><p>${text("training.subtitle")}</p></section>
+      <div class="stack"><fieldset><legend>${text("training.source")}</legend><div class="choice-cards">
+      ${choice("source", "mix", text("training.mix"), text("training.mixHelp"), !trainingDraft.own)}
+      ${choice("source", "own", text("training.own"), text("training.ownHelp"), trainingDraft.own)}</div></fieldset>
+      <fieldset id="training-pace"><legend>${text("training.pace")}</legend><div class="choice-cards">
+      ${choice("pace", "all", text("training.all"), text("training.allHelp"), !trainingDraft.rotate, true)}
+      ${choice("pace", "rotate", text("training.rotate"), text("training.rotateHelp"), trainingDraft.rotate, true)}</div></fieldset>
+      <fieldset id="training-minutes"><legend>${text("training.minutes")}</legend><div class="segments">${[10, 15, 20].map(count =>
+        `<label><input type="radio" name="minutes" value="${count}" ${count === trainingDraft.minutes ? "checked" : ""}>${minutes(count)}</label>`)
+        .join("")}</div></fieldset>
+      <section id="training-picker" class="pick-groups"><div class="section-heading"><div><h2 class="picker-title">${text("training.pick")}</h2>
+      <p class="muted">${text("training.pickHelp")}</p></div>
+      <button type="button" id="clear-selection" class="secondary">${text("training.clear")}</button></div>
+      ${domains.map(({ domain, tasks }) => `<fieldset data-domain="${domain}"><legend>${domainIcon(domain)}${text(`domain.${domain}`)}</legend>
+        <div class="pick-grid">${tasks.map(task => `<label class="pick-tile"><input type="checkbox" name="routineTasks" value="${task.id}">
+        <span class="pick-order" aria-hidden="true"></span>${C.Art.task(task.id)}<span><strong>${esc(taskTitle(task, C.Routine.paramsFor(task)))}</strong>
+        <small>${text("routine.approxMinutes", { count: C.number(C.Routine.estimateMinutes(task, C.Routine.paramsFor(task))) })}</small></span></label>`)
+        .join("")}</div></fieldset>`).join("")}</section></div>
+      <div class="save-bar"><p id="training-summary" role="status" tabindex="-1"></p><div class="actions">
+      <a href="#home" class="button link-button">${text("common.cancel")}</a>
+      <button type="submit" id="save-training" class="primary">${text("training.save")}</button></div></div></form>`;
+    const form = document.getElementById("training-form"), summary = document.getElementById("training-summary");
+    const preferences = () => ({ routineCustom: trainingDraft.own, routineTasks: [...trainingDraft.tasks],
+      routineRotate: trainingDraft.rotate, routineMinutes: trainingDraft.minutes });
+    const update = () => {
+      const { own, rotate, tasks } = trainingDraft;
+      document.getElementById("training-pace").hidden = document.getElementById("training-picker").hidden = !own;
+      document.getElementById("training-minutes").hidden = own && !rotate;
+      document.getElementById("clear-selection").hidden = !tasks.length;
+      for (const input of form.querySelectorAll('[name="routineTasks"]')) {
+        const position = tasks.indexOf(input.value);
+        input.checked = position >= 0;
+        input.closest("label").querySelector(".pick-order").textContent = position >= 0 && !rotate ? C.number(position + 1) : "";
+        input.closest("label").querySelector(".pick-order").classList.toggle("plain", position >= 0 && rotate);
+      }
+      summary.innerHTML = own && !tasks.length ? text("training.empty") : planSummary(preferences());
+    };
+    form.onchange = event => {
+      const { name, value, checked } = event.target;
+      if (name === "source") {
+        trainingDraft.own = value === "own";
+        if (trainingDraft.own && !trainingDraft.tasks.length) trainingDraft.tasks = mix();
+      }
+      if (name === "pace") trainingDraft.rotate = value === "rotate";
+      if (name === "minutes") trainingDraft.minutes = Number(value);
+      if (name === "routineTasks") {
+        trainingDraft.tasks = trainingDraft.tasks.filter(id => id !== value);
+        if (checked) trainingDraft.tasks.push(value);
+      }
+      update();
+    };
+    document.getElementById("clear-selection").onclick = () => {
+      trainingDraft.tasks = []; update(); form.querySelector('[name="routineTasks"]').focus({ preventScroll: true });
+    };
+    form.onsubmit = event => {
+      event.preventDefault();
+      if (trainingDraft.own && !trainingDraft.tasks.length) { summary.focus({ preventScroll: true }); return; }
+      const stored = C.Storage.setSettings(preferences()), applies = C.Routine.replan();
+      location.hash = "home";
+      C.notice(stored && !C.Storage.pending ? applies === "today" ? "training.savedToday" : "training.savedTomorrow" : "data.pending");
+    };
+    update();
+    if (taskId) form.querySelector(`[name="routineTasks"][value="${CSS.escape(taskId)}"]`)?.closest("label").scrollIntoView({ block: "center" });
   }
   function lociLesson(params, familiar) {
     const route = C.Loci.route(params);
@@ -339,12 +415,17 @@
     const next = mode === "assessment" ? cooldown(task.id) : null;
     const familiar = C.Routine.canSkipPractice(task, q, mode);
     const guide = taskTextKey(task, q, "guide");
+    const planned = C.Routine.selection().includes(task);
+    const ownSetup = context && C.Routine.ownParams(task);
     app().innerHTML = `${context ? `<div class="routine-banner"><a href="#home">${text(C.Routine.titleKey())}</a>
       <span>${text("routine.round", { current: C.number(context.index + 1), total: C.number(context.routine.steps.length) })}</span>
-      <span>${text("mode.training")}</span></div>` : `<a class="back-link" href="#library">${text("runner.backLibrary")}</a>`}
-      <section class="hero task-hero" data-domain="${esc(category(task))}">${domainLabel(task)}<h1>${esc(taskTitle(task, q))}</h1><p>${text(task.descKey)}</p>
-      ${!context ? modeButtons(mode) : ""}</section><section class="card instruction-card stack" data-domain="${esc(category(task))}">
-      <div class="section-heading"><h2>${text("runner.instructions")}</h2><span class="tag">${text("routine.approxMinutes",
+      ${progressHTML(context.routine, context.index)}</div>` : `<a class="back-link" href="#library">${text("runner.backLibrary")}</a>`}
+      <div class="exercise-layout"><section class="hero task-hero" data-domain="${esc(category(task))}">${C.Art.task(task.id)}${domainLabel(task)}
+      <h1>${esc(taskTitle(task, q))}</h1><p>${text(task.descKey)}</p>${!context ? `${modeButtons(mode)}<div class="actions">
+      <a id="add-to-training" class="button secondary" href="#training/${task.id}">${icon(planned ? "check" : "plus")}${text(planned ?
+        "training.included" : "training.add")}</a></div>` : ""}</section>
+      <div class="stack"><section class="card instruction-card stack" data-domain="${esc(category(task))}">
+      <div class="section-heading"><h2>${text("runner.instructions")}</h2><span class="tag">${icon("clock")}${text("routine.approxMinutes",
         { count: C.number(C.Routine.estimateMinutes(task, q)) })}</span></div>
       <p class="guide">${text(guide, { n: C.number(q.n), operand: C.number(q.operand) })}</p>
       ${task.id === "method-loci" ? lociLesson(q, familiar) : ""}
@@ -352,22 +433,22 @@
       ${["keyboard", "touch", "mouse"].map(method => `<button class="secondary ${method === C.input ? "selected" : ""}" data-input="${method}"
         aria-pressed="${method === C.input}">${text(`input.${method}`)}</button>`).join("")}</div></div>
       <p class="key-map">${text(C.input === "keyboard" ? taskTextKey(task, q, "keys") : `runner.${C.input}`)}</p>
-      <p class="muted">${text(familiar ? "runner.familiar" : "runner.practiceIntro")}</p>
-      ${mode === "assessment" ? `<p class="notice">${text("runner.noFeedback")}</p>` : ""}
-      ${context ? `<p class="fine-print">${text("routine.profileNote")}</p>` : ""}
       ${task.id === "dual-nback" && ["dual", "audio"].includes(q.variant) ? `<div class="audio-check"><button type="button" id="preview-audio"
         class="secondary">${text("runner.previewAudio")}</button><p id="audio-preview-status" role="status">${text("runner.audioCheckHelp")}</p></div>` : ""}
+      ${mode === "assessment" ? `<p class="notice">${text("runner.noFeedback")}</p>` : ""}
+      ${next ? `<p class="warning">${text("home.assessmentWait", { date: C.date(next) })}</p>` : ""}
+      <p class="muted">${text(familiar ? "runner.familiar" : "runner.practiceIntro")}</p>
       ${task.touchSupport === "degraded" && C.device() !== "desktop" ? `<details class="mobile-note"><summary>${text("runner.mobileNote")}</summary>
         <p>${text(`mobile.${task.id}`)}</p></details>` : ""}
       <details><summary>${text("runner.fullInstructions")}</summary><p class="prose">${text(taskTextKey(task, q, "instructions"), task.instructionVars?.(q))}</p>
       <p class="muted">${text("runner.escape")}</p>${task.id === "dual-nback" && ["dual", "audio"].includes(q.variant) ?
         `<p>${text("runner.audioNote")}</p>` : ""}</details>
-      <div class="actions"><button class="primary" id="${familiar ? "start-round" : "start-practice"}" ${next ? "disabled" : ""}>
+      ${context ? `<p class="fine-print">${text(ownSetup ? "routine.ownSetupNote" : "routine.profileNote")}</p>` : ""}
+      <div class="actions start-actions"><button class="primary" id="${familiar ? "start-round" : "start-practice"}" ${next ? "disabled" : ""}>
       ${text(familiar ? "runner.startRound" : "runner.practice")}${icon("arrow")}</button>
       ${familiar ? `<button id="optional-practice" class="secondary">${text("runner.optionalPractice")}</button>` : ""}
       ${!context ? `<button class="secondary" id="task-settings">${text("settings.title")}</button>` :
-        `<button class="secondary" id="skip-round">${text("routine.skip")}</button>`}</div>
-      ${next ? `<p class="warning">${text("home.assessmentWait", { date: C.date(next) })}</p>` : ""}</section>${researchCard(task)}`;
+        `<button class="secondary" id="skip-round">${text("routine.skip")}</button>`}</div></section>${researchCard(task)}</div></div>`;
     const options = { mode, params: q, context };
     document.getElementById(familiar ? "start-round" : "start-practice").onclick = () => startPractice(task, { ...options, skip: familiar });
     document.getElementById("optional-practice")?.addEventListener("click", () => startPractice(task, options));
@@ -383,7 +464,7 @@
     else {
       const sessions = C.Storage.getSessions().filter(session => session.routineId === routine.id && C.completedRound(session));
       app().innerHTML = `<section class="hero"><span class="eyebrow">${text("routine.finishedEyebrow")}</span><h1>${text("routine.finishedTitle")}</h1>
-        <p>${text("routine.finishedHelp")}</p></section><section class="card routine-card">
+        <p>${text("routine.finishedHelp")}</p></section><section class="card routine-card finished-card">
         <div class="metrics"><div class="metric"><strong>${C.number(routine.steps.filter(step => step.sessionId).length)}</strong>
         <span>${text("routine.completedRounds")}</span></div><div class="metric"><strong>${durationLabel(sessions.reduce((sum, session) =>
           sum + session.durationMs, 0))}</strong><span>${text("routine.timePracticed")}</span></div></div>${planHTML(routine)}
@@ -458,6 +539,7 @@
     C.starting = true;
     try {
       if (!C.Timing.refreshHz) await (C.Timing.ready || C.Timing.measure());
+      await C.Draw.fontsReady();
       if (version !== startVersion) return;
       if (task.id === "dual-nback" && ["dual", "audio"].includes(q.variant) &&
         !await C.Audio.unlock(C.language, q.audioStimuli)) { C.notice("runner.unsupportedAudio"); return; }
@@ -481,7 +563,7 @@
       C.Routine.recordPractice(ctx);
       await releaseScreen(ctx); running(false);
       const accuracy = S.accuracy(S.exclude(ctx.practiceTrials));
-      app().innerHTML = `<section class="card practice-complete stack"><span class="eyebrow">${esc(taskTitle(task, q))}</span>
+      app().innerHTML = `<section class="card practice-complete stack">${C.Art.task(task.id)}<span class="eyebrow">${esc(taskTitle(task, q))}</span>
         <h1>${text("runner.practiceDone")}</h1><p>${text("runner.practiceCount", { count: C.number(C.practiceCount(ctx.practiceTrials)) })}</p>
         <p class="muted">${text("runner.practiceScore", { value: C.metric("accuracy", accuracy) })}</p>
         <p>${text(mode === "assessment" ? "runner.noFeedback" : "runner.readyHelp")}</p>
@@ -576,7 +658,7 @@
     const session = C.Storage.getSessions().find(row => row.id === id);
     if (!session) { notFound(); return; }
     const task = taskById(session.taskId);
-    const routine = C.Routine.current(), inRoutine = routine?.id === session.routineId;
+    const routine = C.Routine.current(), inRoutine = Boolean(routine) && routine.id === session.routineId;
     const next = inRoutine ? C.Routine.next(routine) : null;
     const primary = task?.primaryMetric, mainKeys = [...new Set([primary, "accuracy", "correct"].filter(key => key in session.score))];
     const completed = C.completedRound(session);
@@ -589,6 +671,9 @@
       ${!session.practiceOnly ? metricsHTML(session.score, mainKeys) : ""}
       <p class="muted">${esc(C.date(session.startedAt))} · ${text(`mode.${session.mode}`)} · ${durationLabel(session.durationMs)}</p>
       <p class="fine-print">${text(C.Storage.pending ? "data.pending" : "runner.recorded")}</p>
+      ${inRoutine ? progressHTML(routine, next ? next.index : -1) : ""}
+      ${completed && next ? `<div class="next-up">${C.Art.task(next.task.id)}<div><span class="muted">${text("routine.upNext")}</span>
+        <strong>${esc(taskTitle(next.task, next.step.params))}</strong><span class="muted">${minutesLabel(next.step)}</span></div></div>` : ""}
       <div class="actions">${inRoutine ? !completed ? `<a class="button primary" href="#routine">${text("runner.retry")}</a>
         <button class="secondary" id="skip-round">${text("routine.skip")}</button>` :
         `<a class="button primary" href="#routine">${text(next ? "routine.next" : "routine.finish")}${icon("arrow")}</a>` :
@@ -682,10 +767,17 @@
       groups.get(key).push(row);
     }
     const values = rows.map(row => row.plottedValue), min = Math.min(...values), max = Math.max(...values);
-    const pad = max === min ? Math.max(Math.abs(min) * .1, .5) : (max - min) * .12;
+    const pad = max === min ? Math.max(Math.abs(min) * .1, .5) : (max - min) * .05;
     const ratio = C.metric(metrics[0], 1) === "100%";
-    const yMin = ratio ? 0 : min - pad, yMax = ratio ? 1 : max + pad;
-    const width = Math.max(240, Math.min(640, innerWidth - (innerWidth < 680 ? 72 : 128)));
+    // Axis labels fall on round numbers, so a line can be read without a calculator.
+    const rawStep = (max - min + pad * 2) / 4, magnitude = 10 ** Math.floor(Math.log10(rawStep));
+    const step = ratio ? .25 : magnitude * [1, 2, 2.5, 5, 10].find(factor => factor * magnitude >= rawStep * .999);
+    const lowest = ratio ? 0 : Math.floor((min - pad) / step), highest = ratio ? 4 : Math.ceil((max + pad) / step);
+    const first = min >= 0 ? Math.max(0, lowest) : lowest;
+    const ticks = Array.from({ length: highest - first + 1 }, (_, index) => Number(((first + index) * step).toPrecision(12)));
+    const yMin = ticks[0], yMax = ticks.at(-1);
+    // One drawing unit per pixel keeps the labels at the size of the surrounding text.
+    const width = Math.max(240, Math.min(1104, innerWidth - (innerWidth <= 720 ? 72 : 120)));
     const plotW = width - 88, plotH = 168;
     const times = rows.map(row => Date.parse(row.startedAt)), xMin = Math.min(...times), xMax = Math.max(...times);
     const x = row => 64 + (xMax === xMin ? .5 : (Date.parse(row.startedAt) - xMin) / (xMax - xMin)) * plotW;
@@ -697,8 +789,7 @@
       `<path d="M${cx} ${cy - 5}l5 9H${cx - 5}Z"/>`
     ][variant];
     let svg = `<svg viewBox="0 0 ${width} 240" role="img" aria-label="${esc(title)}">`;
-    for (let index = 0; index < 5; index++) {
-      const value = yMin + (yMax - yMin) * index / 4;
+    for (const value of ticks) {
       svg += `<line x1="64" x2="${width - 24}" y1="${y(value)}" y2="${y(value)}" stroke="var(--cp-border)"/>
         <text x="54" y="${y(value) + 4}" text-anchor="end">${esc(C.metric(metrics[0], value))}</text>`;
     }
@@ -714,14 +805,15 @@
         points="${group.map(row => `${x(row)},${y(row.plottedValue)}`).join(" ")}"/>`;
       for (const row of group) svg += `<g class="series-point" data-marker="${variant}" fill="var(${color})">
         <title>${esc(`${C.date(row.startedAt)} · ${label} · ${C.metric(row.plottedMetric, row.plottedValue)}`)}</title>
-        ${marker(variant, x(row), y(row.plottedValue))}</g>`;
+        <circle cx="${x(row)}" cy="${y(row.plottedValue)}" r="12" fill="transparent"/>${marker(variant, x(row), y(row.plottedValue))}</g>`;
       legend.push(`<li><span class="series-key"><svg class="series-symbol" viewBox="0 0 32 16" aria-hidden="true">
         <line x1="0" x2="32" y1="8" y2="8" stroke="var(${color})" stroke-width="2" stroke-dasharray="${dash}"/>
         <g fill="var(${color})">${marker(variant, 16, 8)}</g></svg>${esc(label)}</span><details><summary>${text("results.parameters")}</summary>
         <code>${esc(C.canonical(sample.params))}</code><p>${text("results.stimulusSet")}: ${text(`stimulus.${sample.stimulusSet}`)}</p>
         <p>${text("results.protocolVersion", { count: C.number(sample.protocolVersion || 1) })}</p>${processingDeadline(sample)}</details></li>`);
     }
-    svg += `<text x="64" y="216">${esc(C.dayLabel(xMin))}</text><text x="${width - 24}" y="216" text-anchor="end">${esc(C.dayLabel(xMax))}</text></svg>`;
+    const from = C.dayLabel(xMin), to = C.dayLabel(xMax);
+    svg += `<text x="64" y="216">${esc(from)}</text>${from === to ? "" : `<text x="${width - 24}" y="216" text-anchor="end">${esc(to)}</text>`}</svg>`;
     return `<article class="card chart-card"><h3>${esc(title)}</h3><div class="chart-scroll">${svg}</div>
       <ul class="chart-legend">${legend.join("")}</ul></article>`;
   }
@@ -764,7 +856,7 @@
           date: C.date(group.anchor.startedAt), count: C.number(group.rows.length) })}</option>`).join("")}</select></label>` : ""}
       <label class="field">${text("results.score")}<select id="journey-metric">${journeyMetrics.map(metric =>
         `<option value="${metric}" ${metric === journeyMetric ? "selected" : ""}>${text(`score.${metric}`)}</option>`).join("")}</select></label></div>`;
-    app().innerHTML = `<section class="hero"><span class="eyebrow">${text("nav.results")}</span><h1>${text("results.title")}</h1>
+    app().innerHTML = `<section class="hero"><h1>${text("results.title")}</h1>
       <p>${text("results.subtitle")}</p></section><section class="card progress-overview"><div>
       <h2>${text("home.practiceDays", { count: C.number(activity.count) })}</h2><p class="muted">${text("home.week")}</p></div>${weekHTML(activity)}</section>
       ${filterBar()}${modeButtons(historyMode, "data-history-mode")}
@@ -912,8 +1004,10 @@
         ${text(`preferences.colorTheme.${colorTheme}`)}</option>`).join("")}</select></label></div>
       <span class="appearance-sample" aria-hidden="true">${text("preferences.accentPreview")}</span>
       <p id="appearance-help" class="fine-print">${text("preferences.appearanceHelp")}</p></fieldset>
-      <fieldset class="stack"><legend>${text("routine.title")}</legend><div class="settings-grid">
-      <label class="field">${text("preferences.budget")}<select name="routineMinutes">${[10, 15, 20].map(count =>
+      <fieldset class="stack"><legend>${text("training.title")}</legend><div class="settings-link-row"><span>
+      <strong>${text(C.Routine.selection(value).length ? "training.own" : "training.mix")}</strong><small class="muted">${C.Routine.selection(value).length ? planSummary(value) : perDay(value)}</small></span>
+      <a class="button secondary" id="preferences-training" href="#training">${text("training.open")}</a></div><div class="settings-grid">
+      <label class="field" ${C.Routine.selection(value).length && !value.routineRotate ? "hidden" : ""}>${text("preferences.budget")}<select name="routineMinutes">${[10, 15, 20].map(count =>
         `<option value="${count}" ${count === value.routineMinutes ? "selected" : ""}>${minutes(count)}</option>`).join("")}</select></label>
       <label class="field">${text("preferences.practiceTime")}<input name="routineTime" type="time" value="${esc(value.routineTime)}"
         aria-describedby="practice-schedule-help"></label></div>
@@ -951,12 +1045,12 @@
       <label class="inline"><input name="vibration" type="checkbox" ${value.vibration ? "checked" : ""}>${text("settings.vibration")}</label>
       <details><summary>${text("pwa.title")}</summary><p>${text("pwa.installHelp")}</p>
       ${C.PWA.installable && !C.PWA.standalone ? `<button type="button" id="install-app" class="secondary">${text("pwa.install")}</button>` : ""}
-      <p class="fine-print">${text("pwa.originNote")}</p></details><div class="actions">
+      <p class="fine-print">${text("pwa.originNote")}</p></details>
+      <div class="actions"><a class="button secondary" id="preferences-data" href="#data">${text("data.backupLink")}</a>
+      <button id="preferences-share" class="secondary" type="button">${text("share.open")}</button></div>
+      <div class="actions dialog-actions"><p id="preferences-error" class="notice warning" role="alert" tabindex="-1" hidden></p>
       <button id="save-preferences" class="primary" type="submit">${text("preferences.save")}</button>
-      <button id="cancel-preferences" class="secondary" type="button">${text("common.cancel")}</button>
-      <button id="preferences-share" class="secondary" type="button">${text("share.open")}</button>
-      <p id="preferences-error" class="notice warning" role="alert" tabindex="-1" hidden></p>
-      <a class="button secondary" id="preferences-data" href="#data">${text("data.backupLink")}</a></div>`;
+      <button id="cancel-preferences" class="secondary" type="button">${text("common.cancel")}</button></div>`;
     const reminder = form.elements.namedItem("routineReminders"), save = document.getElementById("save-preferences");
     const error = document.getElementById("preferences-error"), support = document.getElementById("reminder-support");
     const scheduleValues = () => ({
@@ -1012,7 +1106,9 @@
     };
     document.getElementById("cancel-preferences").onclick = () => dialog.close();
     document.getElementById("preferences-share").onclick = openShare;
-    document.getElementById("preferences-data").onclick = () => { dialogOpeners.delete(dialog); dialog.close(); };
+    for (const id of ["preferences-data", "preferences-training"]) {
+      document.getElementById(id).onclick = () => { dialogOpeners.delete(dialog); dialog.close(); };
+    }
     document.getElementById("install-app")?.addEventListener("click", async () => {
       try { await C.PWA.install(); } catch (failure) { console.warn("Install prompt failed:", failure); showError("pwa.failed"); }
     });
@@ -1097,7 +1193,7 @@
       <small>${text("settings.defaults", { value: schema.type === "text" ? schema.value || C.t("common.none") :
         schema.choices ? C.t(`choice.${schema.value}`) : C.number(schema.value) })}</small></label>`).join("")}</div>
       ${task.id === "method-loci" ? `<p class="fine-print">${text("loci.settingsHelp")}</p>` : ""}
-      <p id="settings-error" class="notice warning" role="alert" tabindex="-1" hidden></p><div class="actions">
+      <div class="actions dialog-actions"><p id="settings-error" class="notice warning" role="alert" tabindex="-1" hidden></p>
       <button class="primary" type="submit">${text("common.save")}</button><button id="reset-params" type="button" class="secondary">${text("settings.reset")}</button></div>`;
     document.getElementById("settings-task").onchange = event => {
       if (form.dataset.dirty === "true" && !confirm(C.t("settings.discard"))) { event.target.value = task.id; return; }
@@ -1153,8 +1249,11 @@
     if (route === "task") { const task = taskById(id); if (task) instructions(task); else notFound(); }
     else if (route === "session") sessionView(id);
     else if (route === "app") home();
+    else if (route === "training") training(id);
     else ({ home, library, routine: routineView, results, reliability, data: dataView, about }[route] || notFound)();
-    if (focus) { app().focus({ preventScroll: true }); window.scrollTo({ top: 0, behavior: "instant" }); }
+    if (focus) app().focus({ preventScroll: true });
+    // The daily training page scrolls to the exercise it was opened for.
+    if (focus && !(route === "training" && id)) window.scrollTo({ top: 0, behavior: "instant" });
   }
   function init() {
     const order = ["dual-nback", "flanker-squared", "digit-span", "number-series", "mental-arithmetic", "corsi", "running-span",
@@ -1208,7 +1307,7 @@
     });
     document.querySelector(".skip-link").onclick = event => { event.preventDefault(); app().focus(); };
     addEventListener("hashchange", async () => {
-      startVersion++;
+      startVersion++; clearNotices();
       if (C.active) { const ctx = C.active; ctx.navigateTo = location.hash.slice(1) || "home"; ctx.abort(); await finish(ctx); }
       else render(true);
     });
@@ -1228,6 +1327,6 @@
       else void refreshReading();
     });
   }
-  C.UI = { init, render, home, library, instructions, routineView, results, startPractice, runMain, finish, cooldown,
+  C.UI = { init, render, home, library, training, instructions, routineView, results, startPractice, runMain, finish, cooldown,
     chart, researchCard, openSettings, openPreferences, openShare, shareData, updateRunner, applyTheme, syncPreferences };
 })();

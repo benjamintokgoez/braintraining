@@ -18,19 +18,6 @@
   const pick = (values, rng = Math.random) => values[Math.floor(rng() * values.length)];
   const normalizeRows = rows => asRows(rows);
 
-  function makeCanvas(width, height, paint, opaque = false) {
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-    const g = canvas.getContext("2d");
-    if (opaque) {
-      g.fillStyle = D.palette["task-bg"];
-      g.fillRect(0, 0, width, height);
-    }
-    paint(g, width, height);
-    return canvas;
-  }
-
   function permutationParity(perm) {
     let inversions = 0;
     for (let i = 0; i < perm.length; i++) {
@@ -292,8 +279,8 @@
     throw new RangeError("Unable to generate a discriminable mental-rotation pair");
   }
 
-  function renderRotationFigure(cells, resolution) {
-    const width = Math.ceil(330 * resolution), height = Math.ceil(280 * resolution);
+  function rotationFigure(cells) {
+    const width = 330, height = 280;
     const faces = visibleFaces(cells);
     const vertices = faces.flatMap(face => face.vertices);
     const minX = Math.min(...vertices.map(vertex => vertex.x));
@@ -302,7 +289,7 @@
     const maxY = Math.max(...vertices.map(vertex => vertex.y));
     const spanX = Math.max(1, maxX - minX);
     const spanY = Math.max(1, maxY - minY);
-    const scale = Math.min((width - 36 * resolution) / spanX, (height - 36 * resolution) / spanY);
+    const scale = Math.min((width - 44) / spanX, (height - 44) / spanY);
     const offsetX = (width - spanX * scale) / 2 - minX * scale;
     const offsetY = (height - spanY * scale) / 2 - minY * scale;
     const fills = {
@@ -310,10 +297,10 @@
       y: D.palette["stim-gray"],
       z: D.palette["stim-yellow"]
     };
-    return makeCanvas(width, height, g => {
+    return D.scene(g => {
       g.lineJoin = "round";
       g.lineCap = "round";
-      g.lineWidth = 1.5 * resolution;
+      g.lineWidth = 1.5;
       for (const face of faces) {
         g.beginPath();
         face.vertices.forEach((vertex, index) => {
@@ -328,31 +315,25 @@
         g.fill();
         g.stroke();
       }
-    });
+    }, width, height);
   }
 
-  function rotationFrameCanvas(portrait) {
-    return makeCanvas(portrait ? 350 : 700, portrait ? 615 : 310, (g, w, h) => {
-      g.fillStyle = D.palette["task-bg"];
-      g.fillRect(0, 0, w, h);
-      g.fillStyle = D.palette["task-panel"];
-      g.strokeStyle = D.palette["stim-gray"];
-      g.lineWidth = 2;
-      g.fillRect(portrait ? 7.5 : 5, 5, 335, 300);
-      g.strokeRect(portrait ? 7.5 : 5, 5, 335, 300);
-      g.fillRect(portrait ? 7.5 : 360, portrait ? 310 : 5, 335, 300);
-      g.strokeRect(portrait ? 7.5 : 360, portrait ? 310 : 5, 335, 300);
-    }, true);
+  function rotationFrame(portrait) {
+    return D.scene(g => {
+      D.panel(g, portrait ? 7.5 : 5, 5, 335, 296, 22);
+      D.panel(g, portrait ? 7.5 : 360, portrait ? 314 : 5, 335, 296, 22);
+    }, portrait ? 350 : 700, portrait ? 615 : 310);
   }
 
   function makeRotationScene(frame, leftFigure, rightFigure, portrait) {
     return {
       width: frame.width,
       height: frame.height,
+      zoom: true,
       layers: [
         { scene: frame, x: 0, y: 0, width: frame.width, height: frame.height },
-        { scene: leftFigure, x: portrait ? 10 : 8, y: 15, width: 330, height: 280 },
-        { scene: rightFigure, x: portrait ? 10 : 362, y: portrait ? 320 : 15, width: 330, height: 280 }
+        { scene: leftFigure, x: portrait ? 10 : 8, y: 13, width: 330, height: 280 },
+        { scene: rightFigure, x: portrait ? 10 : 362, y: portrait ? 322 : 13, width: 330, height: 280 }
       ]
     };
   }
@@ -523,7 +504,7 @@
     g.fillStyle = D.palette[TOWER_BALLS[ball] === "red" ? "stim-red" : TOWER_BALLS[ball] === "green" ? "stim-green" : "stim-blue"];
     g.strokeStyle = D.palette["task-fg"];
     g.lineWidth = 2;
-    g.arc(x, y, 15, 0, Math.PI * 2);
+    g.arc(x, y, 16, 0, Math.PI * 2);
     g.fill();
     g.stroke();
   }
@@ -534,55 +515,44 @@
     const baseY = 176;
     const slotGap = 34;
     const pegHeights = [105, 70, 35];
-    return makeCanvas(width, height, g => {
-      g.strokeStyle = D.palette["task-fg"];
-      g.fillStyle = D.palette["task-fg"];
-      g.lineWidth = 4;
+    return D.scene(g => {
+      g.strokeStyle = D.palette["task-muted"];
+      g.lineCap = "round";
+      g.lineWidth = 6;
       g.beginPath();
       g.moveTo(25, baseY + 14);
       g.lineTo(width - 25, baseY + 14);
       g.stroke();
       for (let peg = 0; peg < 3; peg++) {
-        g.strokeStyle = selectedPeg === peg ? D.palette["stim-yellow"] : D.palette["task-fg"];
-        g.lineWidth = selectedPeg === peg ? 8 : 4;
+        g.strokeStyle = D.palette[selectedPeg === peg ? "accent" : "task-muted"];
+        g.lineWidth = selectedPeg === peg ? 9 : 6;
         g.beginPath();
         g.moveTo(pegX[peg], baseY + 14);
         g.lineTo(pegX[peg], baseY - pegHeights[peg]);
         g.stroke();
         g.fillStyle = D.palette["task-fg"];
-        g.font = '600 18px "Segoe UI", Aptos, Calibri, sans-serif';
-        g.textAlign = "center";
-        g.textBaseline = "middle";
-        g.fillText(String(peg + 1), pegX[peg], 204);
+        g.font = `600 18px ${D.font}`;
+        g.fillText(String(peg + 1), pegX[peg], 208);
       }
       for (let peg = 0; peg < 3; peg++) {
         state[peg].forEach((ball, index) => {
           drawTowerBall(g, ball, pegX[peg], baseY - index * slotGap);
         });
       }
-    });
+    }, width, height);
   }
 
-  function towerFrameCanvas(moveCap, portrait, currentLabel = "tower.current") {
-    return makeCanvas(portrait ? 340 : 700, portrait ? 590 : 300, (g, w, h) => {
-      g.fillStyle = D.palette["task-bg"];
-      g.fillRect(0, 0, w, h);
-      g.fillStyle = D.palette["task-fg"];
-      g.font = '600 26px "Segoe UI", Aptos, Calibri, sans-serif';
-      g.textAlign = "center";
-      g.textBaseline = "middle";
+  function towerFrame(moveCap, portrait, currentLabel = "tower.current") {
+    return D.scene((g, w, h) => {
+      g.font = `600 22px ${D.font}`;
       g.fillText(C.t("tower.goal"), portrait ? w / 2 : 175, 22);
       g.fillText(C.t(currentLabel), portrait ? w / 2 : 525, portrait ? 298 : 22);
-      g.font = '500 20px "Segoe UI", Aptos, Calibri, sans-serif';
-      g.fillText(C.t("tower.moveLimit", { count: C.number(moveCap, 0) }), w / 2, h - 11);
-      g.fillStyle = D.palette["task-panel"];
-      g.strokeStyle = D.palette["stim-gray"];
-      g.lineWidth = 2;
-      g.fillRect(5, 44, 335, 232);
-      g.strokeRect(5, 44, 335, 232);
-      g.fillRect(portrait ? 5 : 360, portrait ? 320 : 44, 335, 232);
-      g.strokeRect(portrait ? 5 : 360, portrait ? 320 : 44, 335, 232);
-    }, true);
+      g.fillStyle = D.palette["task-muted"];
+      g.font = `500 19px ${D.font}`;
+      g.fillText(C.t("tower.moveLimit", { count: C.number(moveCap, 0) }), w / 2, h - 12);
+      D.panel(g, portrait ? 2.5 : 5, 44, 335, 232, 22);
+      D.panel(g, portrait ? 2.5 : 360, portrait ? 320 : 44, 335, 232, 22);
+    }, portrait ? 340 : 700, portrait ? 592 : 316);
   }
 
   function makeTowerSceneFactory(goalKey, boardCache, frame, portrait) {
@@ -599,10 +569,11 @@
         sceneCache.set(cacheKey, {
           width: frame.width,
           height: frame.height,
+          zoom: true,
           layers: [
             { scene: frame, x: 0, y: 0, width: frame.width, height: frame.height },
-            { scene: goalBoard, x: 12, y: 50, width: goalBoard.width, height: goalBoard.height },
-            { scene: currentBoard, x: portrait ? 12 : 368, y: portrait ? 326 : 50, width: currentBoard.width, height: currentBoard.height }
+            { scene: goalBoard, x: portrait ? 10 : 12, y: 50, width: goalBoard.width, height: goalBoard.height },
+            { scene: currentBoard, x: portrait ? 10 : 368, y: portrait ? 326 : 50, width: currentBoard.width, height: currentBoard.height }
           ]
         });
       }
@@ -612,7 +583,7 @@
 
   async function replayTowerPlan(ctx, item, evaluation, portrait, boardCache) {
     const sceneFor = makeTowerSceneFactory(item.goalKey, boardCache,
-      towerFrameCanvas(item.moveCap, portrait, "tower.replay"), portrait);
+      towerFrame(item.moveCap, portrait, "tower.replay"), portrait);
     const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
     await ctx.show(sceneFor(item.initialKey), 350);
     for (let index = 0; index < evaluation.moves.length; index++) {
@@ -626,8 +597,11 @@
       const lifted = cloneState(before);
       lifted[from].pop();
       const liftedBoard = renderTowerBoard(lifted);
-      const board = makeCanvas(liftedBoard.width, liftedBoard.height, () => {});
-      const g = board.getContext("2d");
+      let ballX = 0, ballY = 0;
+      const board = D.scene(g => {
+        D.place(g, liftedBoard, 0, 0);
+        drawTowerBall(g, move.ball, ballX, ballY);
+      }, liftedBoard.width, liftedBoard.height);
       const points = [[pegX[from], 176 - (before[from].length - 1) * 34],
         [pegX[from], 40], [pegX[to], 40], [pegX[to], 176 - before[to].length * 34]];
       const scene = sceneFor(serializeState(before));
@@ -638,11 +612,8 @@
         const progress = Math.min(1, (time - start) / 500) * 3;
         const segment = Math.min(2, Math.floor(progress)), part = progress - segment;
         const eased = part * part * (3 - 2 * part);
-        const [x, y] = points[segment].map((value, axis) =>
+        [ballX, ballY] = points[segment].map((value, axis) =>
           value + (points[segment + 1][axis] - value) * eased);
-        g.clearRect(0, 0, board.width, board.height);
-        g.drawImage(liftedBoard, 0, 0);
-        drawTowerBall(g, move.ball, x, y);
         ctx.paint({ ...scene, layers: [scene.layers[0], scene.layers[1], { ...scene.layers[2], scene: board }] });
         if (progress === 3) break;
         time = await C.Timing.frame();
@@ -658,7 +629,7 @@
     const message = C.t(error ? `tower.error.${error.type}` : row.endReason === "timeout" ? "tower.timeout" : "tower.notSolved",
       { count: C.number(error?.index), peg: C.number(error?.type === "empty-source" ? error.from : error?.to) });
     const caption = D.scene((g, w) => {
-      g.font = '600 18px "Segoe UI", Aptos, Calibri, sans-serif';
+      g.font = `600 20px ${D.font}`; g.fillStyle = D.palette["stim-red"];
       g.fillText(message, w / 2, 28, w - 16);
     }, scene.width, 56);
     return { message, scene: { ...scene, height: scene.height + caption.height,
@@ -739,7 +710,7 @@
     if (practice || ctx.mode === "training") {
       if (row.solved) await replayTowerPlan(ctx, item, evaluation, portrait, boardCache);
       else {
-        const sceneFor = makeTowerSceneFactory(item.goalKey, boardCache, towerFrameCanvas(item.moveCap, portrait), portrait);
+        const sceneFor = makeTowerSceneFactory(item.goalKey, boardCache, towerFrame(item.moveCap, portrait), portrait);
         const feedback = towerPlanFeedback(sceneFor(serializeState(row.finalState)), row);
         const showing = ctx.show(feedback.scene, 1800);
         status.classList.add("visually-hidden");
@@ -830,12 +801,11 @@
       const mainAngles = allowedAngles(q.minAngleDeg, q.maxAngleDeg);
       const state = ctx.state("rotation-angle-index", "stepwise", { start: 0, min: 0, max: mainAngles.length - 1 });
       const portrait = ctx.w < 600 && ctx.h >= ctx.w;
-      const frame = rotationFrameCanvas(portrait);
+      const frame = rotationFrame(portrait);
       const figureCache = new Map();
-      const rasterScale = Math.min(1, (ctx.w - 24) / frame.width, ctx.stimulusHeight / frame.height);
       const figureScene = cells => {
         const key = serializeCells(cells);
-        if (!figureCache.has(key)) figureCache.set(key, renderRotationFigure(cells, rasterScale));
+        if (!figureCache.has(key)) figureCache.set(key, rotationFigure(cells));
         return figureCache.get(key);
       };
       const itemScene = item => makeRotationScene(frame, figureScene(item.leftCells), figureScene(item.rightCells), portrait);
@@ -936,7 +906,7 @@
       const boardCache = new Map();
       const portrait = ctx.w < 600 && ctx.h >= ctx.w;
       const frames = new Map(range(1, towerDiameter).map(distance =>
-        [distance, towerFrameCanvas(distance + q.maxExtraMoves, portrait, mental ? "tower.start" : "tower.current")]));
+        [distance, towerFrame(distance + q.maxExtraMoves, portrait, mental ? "tower.start" : "tower.current")]));
       const sceneFactories = new Map();
       const usedPairs = new Set();
       const practiceDistances = [1, 1, 2, 2, 3, 3, 2, 3];

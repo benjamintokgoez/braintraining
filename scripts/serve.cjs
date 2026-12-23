@@ -9,10 +9,10 @@ const root = path.resolve(__dirname, "..");
 const mime = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8", ".webmanifest": "application/manifest+json",
-  ".svg": "image/svg+xml", ".png": "image/png"
+  ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2"
 };
 const publicFile = name => ["index.html", "app.js", "i18n.js", "styles.css", "sw.js", "manifest.webmanifest"].includes(name) ||
-  /^(js|icons)\/[^.][\w/.-]+\.(js|svg|png)$/.test(name) && !name.split("/").some(part => part.startsWith("."));
+  /^(js|icons|fonts)\/[^.][\w/.-]+\.(js|svg|png|woff2)$/.test(name) && !name.split("/").some(part => part.startsWith("."));
 
 function createStaticServer() {
   return http.createServer((request, response) => {

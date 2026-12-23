@@ -2,7 +2,7 @@
   const C = window.Cortex, D = C.Draw, S = C.Stats, { p, choice } = C.parameter;
   const keys = ["1","2","3","4","5","6","7","8","9","q","w","e","r","t","y","u"];
   const digits = Array.from({ length: 10 }, (_, i) => i);
-  const numericScenes = () => digits.map(value => D.text(value));
+  const numericScenes = () => digits.map(value => D.text(value, 96));
   const words = () => C.t("stim.memory.words").split("|");
   const recallScore = rows => ({ ...S.span(rows), accuracy: S.accuracy(rows) });
   const recallFields = (row, expected) => {
@@ -32,7 +32,8 @@
       const q = ctx.params, practice = ctx.phase === "practice", panel = C.digitRecallPanel(ctx);
       const state = ctx.state("tail-length", "stepwise", { start: q.recallLength, min: 2, max: q.maxRecall });
       const scenes = numericScenes();
-      const titles = Array.from({ length: 9 }, (_, n) => D.text(C.t("stim.runningRecall", { count: C.number(n) }), 30));
+      const titles = Array.from({ length: 9 }, (_, n) => D.prompt(C.t("stim.runningRecall", { count: C.number(n) }), { size: 28, color: "task-fg" }));
+      const recallPrompts = Array.from({ length: 9 }, (_, n) => D.prompt(C.t("stim.recall.last", { count: C.number(n) })));
       const items = Array.from({ length: practice ? 8 : q.trials }, () => {
         const length = practice ? C.rand(4, 7) : C.rand(q.minStreamLength, q.maxStreamLength);
         return Array.from({ length }, () => C.rand(0, 9));
@@ -48,7 +49,7 @@
           await ctx.show(ctx.blank, q.presentationMs * .2);
         }
         const expected = stream.slice(-load);
-        const row = await ctx.trial({ scene: ctx.blank, panel, sequence: true, rtOnSubmit: true, deadline: q.recallMs,
+        const row = await ctx.trial({ scene: recallPrompts[load], panel, sequence: true, rtOnSubmit: true, deadline: q.recallMs,
           meta: { length: load, stream, streamLength: stream.length, expected, itemOnsets: onsets, condition: load },
           evaluate: response => response.length === load && response.every((value, i) => value === expected[i]),
           enrich: result => recallFields(result, expected) });
@@ -76,7 +77,7 @@
     async run(ctx) {
       const q = ctx.params, practice = ctx.phase === "practice";
       const alphabet = C.t("stim.spanAlphabet").split("");
-      const memoryScenes = new Map(alphabet.map(letter => [letter, D.text(letter)]));
+      const memoryScenes = new Map(alphabet.map(letter => [letter, D.text(letter, 96)]));
       const processingPanel = ctx.prepareOptions(D.options([C.t("response.true"), C.t("response.false")], ["a","l"]));
       const practiceRTs = ctx.practiceTrials.flatMap(row => row.processing || [])
         .filter(row => row.correct && row.rtMs >= 150).map(row => row.rtMs);
@@ -96,9 +97,10 @@
         });
         return { length, sequence, expected, choices,
           memories: sequence.map(letter => memoryScenes.get(letter)),
-          processing: processing.map(item => ({ ...item, scene: D.text(item.expression, 34) })),
-          panel: ctx.prepareOptions(D.options(choices, keys)) };
+          processing: processing.map(item => ({ ...item, scene: D.text(item.expression, 40) })),
+          panel: ctx.withEntry(ctx.prepareOptions(D.options(choices, keys))) };
       });
+      const recallPrompt = D.prompt(C.t("stim.recall.letters"));
       await ctx.countdown();
       for (const item of items) {
         const processing = [], memoryOnsets = [];
@@ -107,10 +109,10 @@
           const problem = item.processing[i];
           processing.push(await ctx.trial({ scene: problem.scene, panel: processingPanel, deadline,
             answer: problem.isTrue ? 0 : 1, noRecord: true, meta: { expression: problem.expression, isTrue: problem.isTrue } }));
-          memoryOnsets.push(await ctx.show(item.memories[i], q.memoryMs));
+          memoryOnsets.push(await ctx.show(item.memories[i], q.memoryMs, null, processingPanel));
           await ctx.show(ctx.blank, 200);
         }
-        await ctx.trial({ scene: ctx.blank, panel: item.panel, sequence: true, maxLength: item.length, deadline: q.recallMs,
+        await ctx.trial({ scene: recallPrompt, panel: item.panel, sequence: true, maxLength: item.length, deadline: q.recallMs,
           displayResponse: value => item.choices[value],
           meta: { length: item.length, letterSequence: item.sequence, choices: item.choices, expected: item.expected,
             processing, processingDeadlineMs: deadline, memoryOnsets, condition: item.length },
@@ -145,7 +147,7 @@
       const items = conditions.map(condition => {
         const memory = C.shuffle(digits).slice(0, condition.setSize);
         const probe = C.pick(condition.isTarget ? memory : digits.filter(digit => !memory.includes(digit)));
-        return { ...condition, memory, probe, study: D.text(memory.map(n => C.number(n)).join("   "), 42), scene: probeScenes[probe] };
+        return { ...condition, memory, probe, study: D.text(memory.map(n => C.number(n)).join("   "), 52), scene: probeScenes[probe] };
       });
       await ctx.countdown();
       const recent = [];
@@ -177,12 +179,12 @@
       const q = ctx.params, practice = ctx.phase === "practice", vocabulary = words();
       const state = ctx.state("pair-load", "stepwise", { start: q.pairs, min: 3, max: q.maxPairs });
       const panel = ctx.prepareOptions(D.options([C.t("response.intact"), C.t("response.recombined")], ["a","l"]));
-      const studyTitle = D.text(C.t("stim.studyPairs"), 30), recognitionTitle = D.text(C.t("stim.recognizePairs"), 30);
+      const [studyTitle, recognitionTitle] = ["stim.studyPairs", "stim.recognizePairs"].map(key => D.prompt(C.t(key), { size: 28, color: "task-fg" }));
       for (let block = 0; block < (practice ? 1 : q.blocks); block++) {
         const load = practice ? 4 : ctx.mode === "assessment" ? q.pairs : Math.round(state.state.value);
         const selected = C.shuffle(vocabulary).slice(0, load * 2);
         const pairs = Array.from({ length: load }, (_, i) => [selected[i], selected[i + load]]);
-        const formatPair = pair => D.text(C.t("stim.pairFormat", { left: pair[0], right: pair[1] }), 34);
+        const formatPair = pair => D.text(C.t("stim.pairFormat", { left: pair[0], right: pair[1] }), 40);
         const studies = pairs.map(formatPair), repeats = practice ? 1 : q.recognitionRepeats;
         const probes = C.shuffle(Array.from({ length: load * 2 * repeats }, (_, i) => {
           const index = i % load, isTarget = Math.floor(i / load) % 2 === 0;
@@ -244,18 +246,18 @@
         g.font = '76px "Apple Color Emoji", "Segoe UI Emoji", sans-serif';
         g.fillText(item.icon, w / 2, 65);
       } else if (item.kind === "people") {
+        g.lineWidth = 4; g.lineCap = "round";
         g.beginPath(); g.arc(w / 2, 38, 24, 0, Math.PI * 2); g.stroke();
-        g.beginPath(); g.arc(w / 2, 110, 48, Math.PI, 0); g.stroke();
+        g.beginPath(); g.arc(w / 2, 120, 46, Math.PI, 0); g.stroke();
       } else {
-        g.fillStyle = D.palette["task-panel"]; g.fillRect(w / 2 - 62, 4, 124, 125);
-        g.strokeRect(w / 2 - 62, 4, 124, 125);
+        D.panel(g, w / 2 - 50, 4, 100, 128, 14);
         g.fillStyle = D.palette[item.suit.color];
-        g.font = '600 30px "Segoe UI", Aptos, Calibri, sans-serif'; g.fillText(item.rank, w / 2 - 39, 27);
-        g.font = '62px "Segoe UI Symbol", "Segoe UI", sans-serif'; g.fillText(item.suit.symbol, w / 2, 82);
+        g.font = `650 28px ${D.font}`; g.fillText(item.rank, w / 2 - 27, 28);
+        g.font = '58px "Segoe UI Symbol", "Segoe UI", sans-serif'; g.fillText(item.suit.symbol, w / 2, 84);
       }
       g.fillStyle = D.palette["task-fg"];
       const size = compact ? 30 : 26;
-      g.font = `600 ${size}px "Segoe UI", Aptos, Calibri, sans-serif`;
+      g.font = `600 ${size}px ${D.font}`;
       const lines = [""];
       for (const word of item.label.split(" ")) {
         const last = lines.length - 1, next = [lines[last], word].filter(Boolean).join(" ");
@@ -264,12 +266,12 @@
       }
       lines.forEach((line, index) => g.fillText(line, w / 2,
         (compact ? 154 : 166) + (index - (lines.length - 1) / 2) * size, w - 20));
-    }, 420, 200);
+    }, 420, 200, true);
   }
   function lociStudyScene(item, position, length, landmark, itemScenes) {
     if (!itemScenes.has(item.id)) itemScenes.set(item.id, lociItemScene(item));
     const title = D.scene((g, w, h) => {
-      g.font = '600 26px "Segoe UI", Aptos, Calibri, sans-serif';
+      g.font = `600 20px ${D.font}`; g.fillStyle = D.palette["task-muted"];
       g.fillText(C.t("loci.studyPosition", { count: C.number(position + 1), total: C.number(length) }), w / 2, h / 2);
     }, 420, 60);
     const layers = [
@@ -278,12 +280,12 @@
     ];
     if (landmark !== null) {
       const hint = D.scene((g, w, h) => {
-        g.font = '500 22px "Segoe UI", Aptos, Calibri, sans-serif';
+        g.font = `500 22px ${D.font}`; g.fillStyle = D.palette["accent"];
         g.fillText(C.t("loci.landmark", { place: landmark }), w / 2, h / 2, w - 20);
       }, 420, 60);
       layers.push({ scene: hint, x: 0, y: 260, width: 420, height: 60 });
     }
-    return { width: 420, height: landmark === null ? 260 : 320, layers };
+    return { width: 420, height: landmark === null ? 260 : 320, layers, zoom: true };
   }
   async function studyLoci(ctx, sequence, route, itemScenes, selfPaced) {
     let index = 0, hintVisible = false, hintViews = 0;
@@ -378,7 +380,7 @@
       return panel;
     });
     const status = ctx.responseStatus, expected = sequence.map(item => catalog.indexOf(item));
-    const scene = compact ? null : D.text(C.t("loci.recallTitle"), 30);
+    const scene = compact ? null : D.prompt(C.t("loci.recallTitle"), { size: 28, color: "task-fg" });
     status.classList.add("palace-status");
     const prompt = responses => {
       status.style.bottom = `${ctx.h - panels[page].top + 12}px`;
@@ -465,7 +467,7 @@
       const q = ctx.params, practice = ctx.phase === "practice", route = parseLoci(q), catalog = lociCatalog(q);
       const state = ctx.state("route-load", "stepwise", { start: q.loci, min: 2, max: q.maxLoci });
       const count = practice ? 8 : q.trials;
-      const itemScenes = new Map(), newRound = D.text(C.t("loci.newRound"), 26);
+      const itemScenes = new Map(), newRound = D.prompt(C.t("loci.newRound"), { size: 26, color: "task-fg" });
       await ctx.countdown();
       for (let index = 0; index < count; index++) {
         const load = practice ? 2 : ctx.mode === "assessment" ? q.loci : Math.round(state.state.value);
