@@ -112,7 +112,8 @@ test("category colors, focus and exercise palettes remain accessible and consist
   }
   await page.emulateMedia({ reducedMotion: "reduce" });
   await open(page);
-  expect(await page.locator(".orbit-art").getAttribute("aria-hidden")).toBe("true");
+  const pictures = await page.locator(".routine-list .task-art svg").evaluateAll(nodes => nodes.map(node => node.getAttribute("aria-hidden")));
+  expect(pictures).toEqual(["true", "true", "true"]);
   expect(await page.locator("#start-routine").evaluate(button => getComputedStyle(button).transitionDuration)).toBe("0s");
 });
 

@@ -130,7 +130,13 @@ function fixture(options = {}) {
   function key(ctx, value, properties = {}) {
     ctx.keyHandler({ key: value, code: `Key${value.toUpperCase()}`, preventDefault() {}, ...properties });
   }
-  return { C, env, document, events, speech, spoken, draws, timers, storage, nodes, task, runner, panel, key, warnings, errors,
+  // Scenes are drawing commands that run only when shown, so this replays one and returns what it draws.
+  function sceneDraws(scene) {
+    const start = draws.length;
+    C.Draw.place(context2d, scene, 0, 0);
+    return draws.splice(start);
+  }
+  return { C, env, document, events, speech, spoken, draws, timers, storage, nodes, task, runner, panel, key, warnings, errors, sceneDraws,
     get writes() { return writes; },
     expire(ms) { for (const [token, timer] of [...timers]) if (timer.ms === ms) {
       if (!timer.interval) timers.delete(token);

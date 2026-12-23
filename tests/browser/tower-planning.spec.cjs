@@ -57,11 +57,16 @@ async function observeReplay(page) {
   await page.evaluate(() => {
     window.towerReplays = [];
     const ctx = window.Cortex.active, show = ctx.show.bind(ctx);
+    const picture = scene => {
+      const canvas = Object.assign(document.createElement("canvas"), { width: scene.width, height: scene.height });
+      window.Cortex.Draw.place(canvas.getContext("2d"), scene, 0, 0);
+      return canvas.toDataURL();
+    };
     ctx.show = (scene, ...args) => {
       if (scene?.layers?.length === 3 && !ctx.current) window.towerReplays.push({
         phase: ctx.phase,
-        current: scene.layers[2].scene.toDataURL(),
-        goal: scene.layers[1].scene.toDataURL()
+        current: picture(scene.layers[2].scene),
+        goal: picture(scene.layers[1].scene)
       });
       return show(scene, ...args);
     };

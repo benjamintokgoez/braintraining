@@ -25,19 +25,19 @@ npm run dev -- --host 0.0.0.0 --port 4173
 
 Open `http://<your-computer-LAN-address>:4173` on the phone. Allow local-network access through the computer's firewall if necessary. LAN HTTP supports ordinary practice, but service workers, offline installation, browser notifications, native device sharing and screen wake locks require **HTTPS or localhost**. Link copying and social-share links remain available without native sharing. A phone's `localhost` is the phone, not the computer.
 
-For everyday use, publish `index.html`, `app.js`, `i18n.js`, `styles.css`, `js/`, `icons/`, `manifest.webmanifest` and `sw.js` together on a static HTTPS host. Keep their relative paths and serve `sw.js` without long-lived HTTP caching. Do not publish development dependencies or test artifacts.
+For everyday use, publish `index.html`, `app.js`, `i18n.js`, `styles.css`, `js/`, `fonts/`, `icons/`, `manifest.webmanifest` and `sw.js` together on a static HTTPS host. Keep their relative paths and serve `sw.js` without long-lived HTTP caching. Do not publish development dependencies or test artifacts.
 
 Browser data belongs to an **origin**: protocol, hostname and port. Changing from a LAN address to HTTPS, using another browser, or installing in a separate storage context may start with empty data. Export JSON before changing where you use the app; there is no automatic device sync. Opening the HTML directly as a file is not the supported offline-installation path.
 
 ## Your practice schedule
 
-**Today** offers a date-based plan rather than requiring you to choose every exercise yourself. In **Settings**, choose a 10/15/20-minute budget, preferred weekdays and an optional local start time. The default remains every day at 08:00 with a 10-minute template of focus, memory and reasoning rounds. The 15-minute template adds PVT-B; the 20-minute template also adds paired associates.
+**Today** offers a date-based plan. By default BBG puts together a balanced mix, so you do not have to choose every exercise yourself; you can also [pick your own exercises](#choosing-your-exercises). In **Settings**, choose a 10/15/20-minute budget, preferred weekdays and an optional local start time. The default remains every day at 08:00 with a 10-minute template of focus, memory and reasoning rounds. The 15-minute template adds PVT-B; the 20-minute template also adds paired associates.
 
 Practice labels follow your preferred time: morning, afternoon, evening or night. Leave the time blank for flexible starts, or clear all days for an unscheduled plan. The home screen shows selected/rest days and the next preferred start, but never prevents off-day practice. Preferences belong to this browser's local profile, not an account; times follow the device's local timezone.
 
 These are estimated budgets, **not countdown cutoffs**. Warm-ups, pauses and slower answers can add time. A round keeps its full protocol instead of being cut short to meet a budget. Completed and skipped steps persist, so you can return between rounds later that day. An interrupted measured round must be retried, not resumed halfway through.
 
-Routine profiles do not overwrite your saved exercise parameters. Time-budget changes apply to the next new routine; an already-started plan stays stable for the current local calendar day. Use **Exercises** for individual practice, search, categories and favorites.
+Routine profiles do not overwrite your saved exercise parameters. Time-budget changes apply to the next new routine; an already-started plan stays stable for the current local calendar day unless you change your exercise selection. Use **Exercises** for individual practice, search, categories and favorites.
 
 New training setups include eight actual warm-up presentations. Successful warm-up practice makes the same setup eligible for an optional warm-up next time; you can always choose to repeat it. Familiarity depends on parameters, device class, input method, relevant language and protocol. N-back also requires a target-match response for every enabled stream, not just correctly withholding responses.
 
@@ -59,7 +59,16 @@ Main assessments retain fixed item count and expose each item for the configured
 
 Visual arrays keep the full array and single-square probe at identical screen positions and scale in portrait and landscape. Space for the answer buttons is reserved throughout the display and delay, but the buttons only appear with the probe. Colors, distractors and response timing are unchanged.
 
-Stroop warm-ups cover WORD and INK when both rules are enabled, still using eight presentations in total. Stroop, Flanker and Simon main blocks always run for the full 90 seconds, even when rapid input is excluded from scoring. PVT-B retains genuine slow lapses in its lapse count and reaction-time metrics; a missed stop-cue display cannot update the stop-signal staircase. Corrected arithmetic, vigilance, conflict, visual-array and memory-palace rounds use protocol version 3, keeping their scores, adaptive state and warm-up familiarity separate from earlier implementations; other exercises retain protocol version 2. Historical records remain available.
+Stroop warm-ups cover WORD and INK when both rules are enabled, still using eight presentations in total. Stroop, Flanker and Simon main blocks always run for the full 90 seconds, even when rapid input is excluded from scoring. PVT-B retains genuine slow lapses in its lapse count and reaction-time metrics; a missed stop-cue display cannot update the stop-signal staircase. Corrected arithmetic, vigilance, conflict, antisaccade, visual-array and memory-palace rounds use protocol version 3, keeping their scores, adaptive state and warm-up familiarity separate from earlier implementations; other exercises retain protocol version 2. Historical records remain available.
+
+### Choosing your exercises
+
+Open **Choose exercises** on Today, or **Add to daily training** on any timed exercise's page, and switch from **Balanced mix** to **My own selection**. All 25 timed exercises can be selected, in any combination and in the order you pick them; the untimed forecasting journal stays separate. Two pacing options are available:
+
+- **All of them, every day** runs the whole selection in your order. The page shows the estimated total before you save.
+- **Take turns** runs only as many as fit your 10/15/20-minute budget, starting with those you have not completed for longest.
+
+An exercise that you have configured yourself keeps those settings in your own selection; the others use the short daily profile. Saving updates today's plan straight away: rounds you have already finished or skipped stay, and the rest is replaced. If today's plan is complete, the new selection applies from the next day. The selection is stored in the same local profile and JSON backups, and profiles from before this option keep the balanced mix. Choosing the balanced mix again does not discard your selection.
 
 ### Optional daily Wikipedia reading
 
@@ -103,9 +112,13 @@ Audio n-back uses **local speech voices only**, with distinct letter-name and wo
 
 ## Visual design and color evidence
 
-Open **Settings > Appearance** to independently choose **Light**, **Dark** or **Follow device**, and a **Rose**, **Graphite** or **Amber** color theme. The default is Graphite with device-following brightness. Saved color choices are preserved; new profiles, resets and older backups without a color choice use Graphite. All combinations use clean, neutral backgrounds rather than green-tinted surfaces; Graphite is the minimal monochrome interface, including category labels and illustrations. Selections preview immediately, but are only saved with **Save settings**. Close, Cancel or Escape restores the saved appearance without saving other draft preferences. Appearance is stored in the same local profile and JSON backups; older backups acquire the default accent without losing history or their existing light/dark choice.
+Open **Settings > Appearance** to independently choose **Light**, **Dark** or **Follow device**, and a **Rose**, **Graphite** or **Amber** color theme. The default is Graphite with device-following brightness. Saved color choices are preserved; new profiles, resets and older backups without a color choice use Graphite. All combinations use clean, neutral backgrounds rather than green-tinted surfaces; Graphite keeps the interface itself monochrome, including category labels. Exercise previews are the exception in every theme: they show each exercise in its own colors on the same black screen it is played on. Selections preview immediately, but are only saved with **Save settings**. Close, Cancel or Escape restores the saved appearance without saving other draft preferences. Appearance is stored in the same local profile and JSON backups; older backups acquire the default accent without losing history or their existing light/dark choice.
 
-Themes use semantic `--cp-*` tokens, contrast-tested text, visible focus indicators and reduced-motion support. In colored themes, restrained category colors always accompany written labels and distinct icons; Graphite retains those labels/icons without relying on color. Progress charts pair each of their four series styles with a matching line pattern and point shape in the legend, so color is not the only way to distinguish series. The decorative orbital illustration is static and never appears in a timed round. Exercise backgrounds, response highlights and stimulus colors remain independent of the interface theme, so color-sensitive exercises keep their protocols.
+Themes use semantic `--cp-*` tokens, contrast-tested text, visible focus indicators and reduced-motion support. In colored themes, restrained category colors always accompany written labels and distinct icons; Graphite retains those labels/icons without relying on color. Progress charts pair each of their four series styles with a matching line pattern and point shape in the legend, so color is not the only way to distinguish series. Exercise previews are static, decorative and never appear in a timed round. Exercise backgrounds, response highlights and stimulus colors remain independent of the interface theme, so color-sensitive exercises keep their protocols.
+
+Timed rounds use a plain black screen with only the exercise, its name, the trial counter and the exit button. Number entry uses a telephone-style keypad in portrait and two rows in landscape. Navigation sits at the bottom edge on phones and in the header on larger screens.
+
+Headings use Bricolage Grotesque; the interface and exercises use Figtree. Both are bundled in `fonts/` under the SIL Open Font License, so no font service is contacted. A round waits briefly for the font before it starts, so that text never changes shape during a measurement.
 
 This is an evidence-informed usability decision, **not a claim that a palette improves cognition**. Color-psychology findings depend on task, difficulty, context and individual differences; effects of blue-enriched illumination are not evidence that a blue button improves performance. The palette prioritizes readable contrast, predictable navigation and restrained decoration over physiological or clinical promises.
 
@@ -164,7 +177,8 @@ The app uses deferred classic scripts and attaches shared APIs to `window.Cortex
 | `js/generators.js` | Reasoning generators and reusable item models |
 | `js/runner.js` | Drawing, local speech, timing, native response controls and runner lifecycle |
 | `js/tasks/` | Six domain modules containing the exercise engines and spatial models |
-| `js/routine.js` | Local-day plans, preferred days/times, calendar exports, completion and warm-up familiarity |
+| `js/art.js` | Static preview illustrations for every exercise |
+| `js/routine.js` | Local-day plans, personal exercise selections, preferred days/times, calendar exports, completion and warm-up familiarity |
 | `js/reminders.js` | Explicit browser notification permission, guarded app-open reminders and delivery deduplication |
 | `js/reading.js` | Optional anonymous Wikipedia reads, bounded literal excerpts, attribution and daily cache selection |
 | `js/forecasting.js` | Drafts, immutable journal actions, pagination and calibration |

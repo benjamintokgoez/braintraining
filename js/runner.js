@@ -1,62 +1,159 @@
 (() => {
   const C = window.Cortex;
-  const font = '"Segoe UI", Aptos, Calibri, sans-serif';
+  // Exercises use the bundled typeface so a stimulus looks the same on every device.
+  const font = 'Figtree, "Segoe UI", Aptos, Calibri, sans-serif';
   const colors = () => {
     const style = getComputedStyle(document.documentElement);
-    return Object.fromEntries(["task-bg", "task-fg", "task-panel", "stim-red", "stim-green", "stim-blue", "stim-yellow",
+    return Object.fromEntries(["task-bg", "task-fg", "task-muted", "task-panel", "task-line", "stim-red", "stim-green", "stim-blue", "stim-yellow",
       "stim-gray", "accent", "accent-fg", "border", "surface", "text", "text-muted"].map(name =>
       [name, style.getPropertyValue(`--cp-${name.startsWith("accent") ? "task-" : ""}${name}`).trim()]));
   };
   C.Draw = {
-    palette: null,
+    palette: null, font,
     init() { this.palette = colors(); },
-    scene(paint, width = 420, height = 240) {
-      const canvas = document.createElement("canvas");
-      canvas.width = width; canvas.height = height;
-      const g = canvas.getContext("2d");
-      g.fillStyle = this.palette["task-bg"]; g.fillRect(0, 0, width, height);
-      g.fillStyle = this.palette["task-fg"]; g.strokeStyle = this.palette["task-fg"];
-      g.textAlign = "center"; g.textBaseline = "middle"; g.lineWidth = 2;
-      paint(g, width, height);
-      return canvas;
+    // Canvas text does not wait for web fonts by itself, so a round starts only once they had a fair chance to load.
+    async fontsReady() {
+      if (!document.fonts?.load) return;
+      let timer;
+      const wait = new Promise(resolve => { timer = setTimeout(resolve, 1500); });
+      try { await Promise.race([Promise.all(["600 40px Figtree", "700 40px Figtree"].map(face => document.fonts.load(face))), wait]); }
+      catch (error) { console.warn("Exercise font could not be loaded:", error.name); }
+      finally { clearTimeout(timer); }
     },
-    text(value, size = 54, color) {
+    // A scene is a set of drawing commands in its own coordinates. It is drawn straight onto the
+    // high-resolution stage, which keeps text and edges sharp and needs no image memory per trial.
+    // Only scenes whose size carries no meaning (letters, digits, prompts, grids) may be enlarged.
+    scene(paint, width = 420, height = 240, zoom = false) { return { width, height, paint, zoom }; },
+    place(g, scene, x, y, width = scene.width, height = scene.height) {
+      const scaleX = width / scene.width, scaleY = height / scene.height;
+      g.save(); g.translate(x, y); g.scale(scaleX, scaleY);
+      if (scene.layers) for (const layer of scene.layers) this.place(g, layer.scene, layer.x, layer.y, layer.width, layer.height);
+      else {
+        g.fillStyle = this.palette["task-fg"]; g.strokeStyle = this.palette["task-fg"];
+        g.textAlign = "center"; g.textBaseline = "middle"; g.lineWidth = 2;
+        scene.paint(g, scene.width, scene.height);
+      }
+      g.restore();
+    },
+    box(g, x, y, width, height, radius = 10) {
+      g.beginPath();
+      if (typeof g.roundRect === "function") g.roundRect(x, y, width, height, radius);
+      else g.rect(x, y, width, height);
+    },
+    panel(g, x, y, width, height, radius = 18) {
+      this.box(g, x, y, width, height, radius);
+      g.fillStyle = this.palette["task-panel"]; g.fill();
+      g.strokeStyle = this.palette["task-line"]; g.lineWidth = 1.5; g.stroke();
+    },
+    text(value, size = 76, color, zoom = true) {
       return this.scene((g, w, h) => {
         g.font = `600 ${size}px ${font}`;
         g.fillStyle = color || this.palette["task-fg"];
         g.fillText(String(value), w / 2, h / 2, w - 24);
-      }, 420, 140);
+      }, 420, Math.round(size * 1.5), zoom);
+    },
+    prompt(value, { width = 340, size = 22, lines = 2, color = "task-muted" } = {}) {
+      return this.scene((g, w, h) => {
+        g.font = `550 ${size}px ${font}`; g.fillStyle = this.palette[color];
+        const wrap = limit => {
+          const rows = [""];
+          for (const word of String(value).split(" ")) {
+            const next = [rows.at(-1), word].filter(Boolean).join(" ");
+            if (rows.at(-1) && g.measureText(next).width > limit && rows.length < lines) rows.push(word);
+            else rows[rows.length - 1] = next;
+          }
+          return rows;
+        };
+        // Lines of similar length read better than one full line followed by a single word.
+        let rows = wrap(w);
+        for (let limit = w - 20; rows.length > 1 && limit > w / 2; limit -= 20) {
+          const next = wrap(limit);
+          if (next.length > rows.length || next.some(row => g.measureText(row).width > limit)) break;
+          rows = next;
+        }
+        rows.forEach((row, index) => g.fillText(row, w / 2, h / 2 + (index - (rows.length - 1) / 2) * size * 1.35, w));
+      }, width, Math.ceil(size * 1.35 * lines), true);
+    },
+    feedback(correct) {
+      const label = C.t(correct ? "runner.correct" : "runner.incorrect");
+      return this.scene((g, w) => {
+        g.lineCap = g.lineJoin = "round"; g.lineWidth = 7;
+        g.strokeStyle = this.palette[correct ? "accent" : "stim-red"];
+        g.beginPath(); g.arc(w / 2, 48, 36, 0, Math.PI * 2); g.stroke();
+        g.beginPath();
+        if (correct) { g.moveTo(w / 2 - 15, 49); g.lineTo(w / 2 - 4, 60); g.lineTo(w / 2 + 16, 37); }
+        else {
+          g.moveTo(w / 2 - 12, 36); g.lineTo(w / 2 + 12, 60);
+          g.moveTo(w / 2 + 12, 36); g.lineTo(w / 2 - 12, 60);
+        }
+        g.stroke();
+        g.font = `600 26px ${font}`; g.fillText(label, w / 2, 118, w - 24);
+      }, 420, 140, true);
+    },
+    countdown(value) {
+      return this.scene((g, w, h) => {
+        g.lineCap = "round"; g.lineWidth = 6;
+        g.strokeStyle = this.palette["task-panel"];
+        g.beginPath(); g.arc(w / 2, h / 2, 70, 0, Math.PI * 2); g.stroke();
+        g.strokeStyle = this.palette["accent"];
+        g.beginPath(); g.arc(w / 2, h / 2, 70, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * value / 3); g.stroke();
+        g.font = `650 72px ${font}`; g.fillText(String(value), w / 2, h / 2 + 3);
+      }, 420, 170, true);
     },
     series(values) {
-      const terms = [...values, "?"];
-      const split = terms.join("   ").length > 34;
-      const middle = Math.ceil(terms.length / 2);
-      const lines = split ? [terms.slice(0, middle), terms.slice(middle)] : [terms];
-      return this.scene((g, w, h) => {
-        g.font = `600 32px ${font}`;
-        lines.forEach((line, i) => g.fillText(line.join("   "), w / 2, h * (i + 1) / (lines.length + 1), w - 24));
-      }, 420, split ? 180 : 140);
-    },
-    grid(size, active = [], color, irregular = false) {
-      return this.scene((g, w, h) => {
-        const positions = irregular ? [[.13,.15],[.5,.12],[.8,.22],[.31,.35],[.63,.4],
-          [.12,.65],[.43,.68],[.82,.65],[.64,.86]] :
-          Array.from({ length: size * size }, (_, i) => [((i % size) + .5) / size, (Math.floor(i / size) + .5) / size]);
-        const cell = irregular ? 40 : Math.floor(220 / size) - 8;
-        positions.forEach(([x, y], i) => {
-          g.fillStyle = active.includes(i) ? color || this.palette["stim-red"] : this.palette["task-panel"];
-          g.strokeStyle = this.palette["stim-gray"];
-          g.fillRect(x * w - cell / 2, y * h - cell / 2, cell, cell);
-          g.strokeRect(x * w - cell / 2, y * h - cell / 2, cell, cell);
+      const terms = [...values, "?"].map(String), gap = 10, size = 64;
+      const widths = terms.map(term => Math.max(58, term.length * 19 + 22));
+      const arrange = limit => {
+        const rows = [[]];
+        let used = 0;
+        terms.forEach((term, index) => {
+          if (used && used + widths[index] > limit) { rows.push([]); used = 0; }
+          rows.at(-1).push(index); used += widths[index] + gap;
         });
-      }, irregular ? 360 : 240, 240);
-    },
-    mask: () => C.Draw.scene((g, w, h) => {
-      g.strokeStyle = C.Draw.palette["stim-gray"];
-      for (let i = 0; i < 100; i++) {
-        g.beginPath(); g.moveTo(C.rand(0, w), C.rand(0, h)); g.lineTo(C.rand(0, w), C.rand(0, h)); g.stroke();
+        return rows;
+      };
+      // As few rows as possible, of similar length.
+      let rows = arrange(400);
+      for (let limit = 390; limit >= Math.max(...widths); limit -= 10) {
+        const next = arrange(limit);
+        if (next.length > rows.length) break;
+        rows = next;
       }
-    }),
+      return this.scene((g, w) => {
+        rows.forEach((row, number) => {
+          const span = row.reduce((sum, index) => sum + widths[index] + gap, -gap), y = number * (size + gap) + 2;
+          let x = (w - span) / 2;
+          for (const index of row) {
+            const open = index === terms.length - 1;
+            if (open) {
+              this.box(g, x, y, widths[index], size, 14);
+              g.strokeStyle = this.palette["accent"]; g.lineWidth = 2.5; g.stroke();
+            } else this.panel(g, x, y, widths[index], size, 14);
+            g.font = `600 32px ${font}`; g.fillStyle = this.palette[open ? "accent" : "task-fg"];
+            g.fillText(terms[index], x + widths[index] / 2, y + size / 2 + 2, widths[index] - 10);
+            x += widths[index] + gap;
+          }
+        });
+      }, 420, rows.length * (size + gap) - gap + 4, true);
+    },
+    grid(size, active = [], color) {
+      return this.scene((g, w, h) => {
+        const gap = 10, cell = (w - gap * (size - 1)) / size;
+        for (let index = 0; index < size * size; index++) {
+          const x = index % size * (cell + gap), y = Math.floor(index / size) * (cell + gap);
+          this.box(g, x, y, cell, cell, cell * .22);
+          g.fillStyle = active.includes(index) ? color || this.palette["accent"] : this.palette["task-panel"];
+          g.fill();
+        }
+      }, 260, 260, true);
+    },
+    mask(width = 420, height = 240) {
+      const lines = Array.from({ length: 100 }, () => [C.rand(0, width), C.rand(0, height), C.rand(0, width), C.rand(0, height)]);
+      return this.scene(g => {
+        g.strokeStyle = this.palette["stim-gray"];
+        for (const [x1, y1, x2, y2] of lines) { g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); }
+      }, width, height);
+    },
     vehicle(truck, g, x, y, size = 32) {
       g.fillStyle = this.palette["task-fg"];
       g.fillRect(x - size / 2, y - 5, size, 12);
@@ -300,9 +397,8 @@
       addEventListener("resize", this.orientationHandler);
       if (this.refreshHz < 50) this.invalidate("runner.refresh");
       this.blank = C.Draw.text("");
-      this.feedbackImages = [C.Draw.text(C.t("runner.incorrect"), 36), C.Draw.text(C.t("runner.correct"), 36)];
-      this.digits = Array.from({ length: 10 }, (_, i) => C.Draw.text(i, 48));
-      this.countdownImages = [1, 2, 3].map(n => C.Draw.text(n, 64));
+      this.feedbackImages = [C.Draw.feedback(false), C.Draw.feedback(true)];
+      this.countdownImages = [1, 2, 3].map(value => C.Draw.countdown(value));
     }
     resize() {
       const rect = document.getElementById("runner").getBoundingClientRect();
@@ -312,6 +408,8 @@
       this.canvas.width = Math.round(this.w * dpr); this.canvas.height = Math.round(this.h * dpr);
       this.g.setTransform(dpr, 0, 0, dpr, 0, 0);
       this.stimulusHeight = this.h - this.safeBottom;
+      this.stimulusTop = Math.max(72, this.safeTop + 64);
+      this.zoom = C.clamp(Math.min(this.w / 640, this.h / 620), 1, 1.6);
       this.viewport = { width: this.w, height: this.h, dpr: devicePixelRatio };
       this.layout();
     }
@@ -350,24 +448,53 @@
       if (!this.controls) return;
       this.controls.hidden = !panel || !panel.zones.length;
       if (!panel) return;
-      if (this.controlPanel !== panel) {
-        this.controlPanel = panel;
-        this.controlButtons = panel.zones.map(zone => {
-          const button = document.createElement("button");
-          button.type = "button"; button.className = "response-control";
-          const label = zone.ariaLabel || zone.label;
-          button.setAttribute("aria-label", this.input === "keyboard" ? `${label} (${zone.key.toUpperCase()})` : label);
-          button.addEventListener("click", event => { if (event.detail === 0) this.respond(zone.value, "keyboard"); });
-          return button;
-        });
+      const base = panel.base || panel;
+      if (this.controlPanel !== base) {
+        this.controlPanel = base;
+        this.controlButtons = base.zones.map(zone => this.createControl(zone, base));
         this.controls.replaceChildren(...this.controlButtons);
         this.layoutControls();
       }
       this.controlButtons.forEach((button, index) => {
         button.disabled = !this.current || this.current.responseEnabled === false || this.current.done && !this.current.multi;
+        button.dataset.lit = String(panel.lit === index);
         if (this.current?.multi) button.setAttribute("aria-pressed",
-          String(this.current.responses.some(response => response.value === panel.zones[index].value)));
+          String(this.current.responses.some(response => response.value === base.zones[index].value)));
         else button.removeAttribute("aria-pressed");
+      });
+      if (base.layout === "matches") this.updateMatchControls();
+    }
+    createControl(zone, panel) {
+      const button = document.createElement("button"), label = zone.ariaLabel || zone.label;
+      const part = (name, content) => {
+        const node = document.createElement("span");
+        node.className = name; node.textContent = content;
+        button.append(node);
+        return node;
+      };
+      button.type = "button"; button.className = "response-control";
+      button.dataset.layout = panel.layout;
+      button.dataset.action = ["back", "done", "ready", "prev", "next", "skip", "route"].includes(zone.value) ? zone.value : "choice";
+      button.setAttribute("aria-label", this.input === "keyboard" ? `${label} (${zone.key.toUpperCase()})` : label);
+      const showKey = this.input === "keyboard" && zone.key.length === 1 && zone.label.toLowerCase() !== zone.key.toLowerCase();
+      if (showKey) part("control-key", zone.key.toUpperCase());
+      const glyph = zone.label.length <= 2, longest = Math.max(...zone.label.split(" ").map(word => word.length));
+      const room = zone.w - 20 - (showKey && !["matches", "palace"].includes(panel.layout) ? 34 : 0);
+      const size = panel.layout === "pictures" ? 13 : glyph ? Math.min(30, zone.h * .42) : C.clamp(room / (longest * .62), 12, 19);
+      part("control-label", zone.label).style.fontSize = `${size}px`;
+      if (panel.layout === "matches") button.matchState = part("control-state", "");
+      button.addEventListener("click", event => { if (event.detail === 0) this.respond(zone.value, "keyboard"); });
+      return button;
+    }
+    updateMatchControls() {
+      const current = this.current;
+      if (current?.panel?.layout !== "matches") return;
+      this.controlButtons.forEach((button, index) => {
+        const recorded = current.responses.some(response => response.value === current.zones[index].value);
+        const state = recorded ? "recorded" : current.responseEnabled ? "ready" : "remember";
+        if (!button.matchState || button.dataset.state === state) return;
+        button.dataset.state = state;
+        button.matchState.textContent = C.t({ recorded: "runner.matchRecorded", ready: "runner.matchReady", remember: "runner.rememberOnly" }[state]);
       });
     }
     setResponseStatus(key, vars = {}) {
@@ -396,81 +523,102 @@
     }
     check() { if (this.signal.aborted) throw new DOMException("Aborted", "AbortError"); }
     prepareOptions(options, layout = "standard") {
-      const w = this.w, h = this.h, margin = Math.max(12, this.safeSide + 8), gap = 8;
-      const count = layout === "palace" ? 11 : options.length;
-      let cols = Math.min(count, 4);
-      if (w >= 600 && w > h && !["matches", "grid"].includes(layout)) {
-        cols = Math.min(count, Math.max(4, Math.floor((w - margin * 2 + gap) / (layout === "words" ? 144 : 88))));
+      const { w, h, stimulusTop } = this, count = options.length;
+      const wide = w >= 480 && w > h, roomy = w >= 600 && h >= 600, short = h < 480;
+      const gap = Math.min(w, h) < 360 ? 8 : 10, margin = Math.max(w < 360 ? 12 : 16, this.safeSide + 12);
+      const bottom = Math.max(short ? 12 : 18, this.safeBottom + 10);
+      const across = w - margin * 2;
+      const finish = (zones, extra = {}) => ({ zones, options, layout, top: Math.min(...zones.map(zone => zone.y)), ...extra });
+      if (layout === "radial") {
+        // The answers sit in the same directions as the peripheral targets, on a matching 3:2 ellipse.
+        const size = w < 360 || h < 360 ? 48 : 56, centerY = (stimulusTop + this.stimulusHeight) / 2;
+        const radiusX = Math.min(w / 2 - margin - size / 2, ((this.stimulusHeight - stimulusTop) / 2 - size / 2 - 6) * 1.5, 270);
+        return finish(options.map((option, index) => {
+          const angle = index * Math.PI / 4 - Math.PI / 2;
+          return { ...option, x: w / 2 + Math.cos(angle) * radiusX - size / 2,
+            y: centerY + Math.sin(angle) * radiusX / 1.5 - size / 2, w: size, h: size };
+        }));
       }
-      if (layout === "matches") cols = Math.min(2, options.length);
-      if (layout === "tower-plan" && w < 600) cols = 3;
-      if (layout === "words" && w < 600 && h >= w) {
-        // Longer labels get more horizontal space without shrinking hit targets.
-        cols = options.length <= 8 ? 2 : 3;
+      if (["corsi", "grid"].includes(layout)) {
+        // Spatial recall boards stay in the middle of the stage, where the locations were shown.
+        const corsi = layout === "corsi", columns = corsi ? 5 : 4, spanX = columns, spanY = corsi ? 4.15 : Math.ceil(count / 4);
+        const positions = corsi ? [[0,0],[2,.12],[4,0],[1,1],[3,1.15],[0,2.15],[2,2.05],[4,2.15],[3,3.15]] :
+          options.map((_, index) => [index % 4, Math.floor(index / 4)]);
+        const header = short ? 0 : 136, room = h - bottom - stimulusTop - header;
+        const size = C.clamp(Math.floor(Math.min((across - gap * (spanX - 1)) / spanX, (room - gap * (spanY - 1)) / spanY)), 48, corsi ? 88 : 78);
+        const pitch = size + gap, boardW = spanX * pitch - gap, boardH = spanY * pitch - gap;
+        const left = short ? w - margin - boardW - Math.max(0, (across - boardW - 260) / 2) : (w - boardW) / 2;
+        const y = Math.max(64, h - bottom - boardH - Math.max(0, (room - boardH) / 2));
+        const zones = options.map((option, index) => ({ ...option, x: left + positions[index][0] * pitch,
+          y: y + positions[index][1] * pitch, w: size, h: size }));
+        const side = { x: margin, w: Math.max(80, left - margin - 20) };
+        return finish(zones, short ? {
+          sceneBox: { ...side, y: stimulusTop, h: (h - bottom - stimulusTop) / 2 - 8 },
+          entry: { ...side, y: stimulusTop + (h - bottom - stimulusTop) / 2 + 8, h: 48 }
+        } : { sceneBox: { x: margin, w: across, y: y - 136, h: 60 }, entry: { x: (w - Math.min(across, 360)) / 2, w: Math.min(across, 360), y: y - 68, h: 52 } });
       }
-      if (layout === "palace" && w < 600 && h >= w) cols = 3;
-      let rows = Math.ceil(count / cols);
-      const available = Math.min(h * (layout === "words" ? .6 : .41), rows * (["pictures", "matches"].includes(layout) ? 96 : 60) + gap * (rows - 1));
-      const cellH = Math.max(48, (available - gap * (rows - 1)) / rows);
-      const cellW = Math.min(layout === "grid" ? cellH : layout === "matches" ? 260 : 180,
-        (w - margin * 2 - gap * (cols - 1)) / cols);
-      const bottomMargin = Math.max(12, this.safeBottom + 8, h * .025);
-      const top = h - rows * cellH - gap * (rows - 1) - bottomMargin;
-      const left = (w - cols * cellW - gap * (cols - 1)) / 2;
-      const canvas = document.createElement("canvas");
-      canvas.width = w; canvas.height = Math.ceil(h - top);
-      const g = canvas.getContext("2d");
-      g.textAlign = "center"; g.textBaseline = "middle";
-      const zones = options.map((option, i) => {
-        const slot = layout === "palace" && i >= options.length - 5 ? 6 + i - (options.length - 5) : i;
-        let x = left + (slot % cols) * (cellW + gap), y = top + Math.floor(slot / cols) * (cellH + gap);
-        if (layout === "tower-plan" && i >= options.length - options.length % cols) {
-          x += (cols - options.length % cols) * (cellW + gap) / 2;
+      const numeric = ["digits", "keypad"].includes(layout), compact = short && wide;
+      const slots = layout === "palace" ? 11 : layout === "keypad" ? compact ? 14 : 16 : count;
+      const glyphs = options.every(option => option.label.length <= 3);
+      const columns = (() => {
+        if (layout === "matches") return Math.min(2, count);
+        if (layout === "digits") return compact ? 6 : 3;
+        if (layout === "keypad") return compact ? 7 : 4;
+        if (layout === "pictures") return wide ? 8 : 4;
+        if (layout === "palace") return wide ? 6 : 3;
+        if (layout === "tower-plan") return wide ? 5 : 3;
+        if (layout === "words") return wide ? Math.min(count, Math.max(4, Math.floor((across + gap) / 144))) : count <= 8 ? 2 : 3;
+        if (count <= 3) return count;
+        if (wide) {
+          const fit = Math.max(4, Math.floor((across + gap) / (glyphs ? 58 : 110)));
+          return count <= fit ? count : Math.ceil(count / Math.ceil(count / fit));
         }
-        if (layout === "radial") {
-          const centerY = (Math.max(72, this.safeTop + 64) + h - bottomMargin) / 2;
-          const radius = Math.min(w / 2 - margin - 36, (h - bottomMargin - Math.max(72, this.safeTop + 64)) / 2 - 28);
-          const angle = i * Math.PI / 4 - Math.PI / 2;
-          return { ...option, x: w / 2 + Math.cos(angle) * radius - 24,
-            y: centerY + Math.sin(angle) * radius - 24, w: 48, h: 48 };
+        if (count === 4) return glyphs ? 4 : 2;
+        if (count === 5) return glyphs && (across - gap * 4) / 5 >= 58 ? 5 : 3;
+        return count === 6 || count === 9 ? 3 : count === 10 ? 5 : 4;
+      })();
+      const rows = Math.ceil(slots / columns), few = layout === "standard" && count <= 3;
+      const preferred = layout === "matches" ? short ? 72 : 104 : layout === "pictures" ? short ? 84 : 104 :
+        few ? short ? 60 : h < 700 ? 72 : 84 : numeric ? short ? 52 : 60 : 60;
+      const share = ["words", "palace"].includes(layout) ? .6 : numeric ? .46 : .41;
+      const cellH = Math.max(48, Math.min(preferred, (h * share - gap * (rows - 1)) / rows));
+      const widest = few ? count === 1 ? 360 : 280 : layout === "matches" ? 280 : numeric ? roomy ? 104 : 140 : layout === "pictures" ? 132 :
+        glyphs ? wide ? 84 : 104 : 210;
+      const cellW = Math.min(widest, (across - gap * (columns - 1)) / columns);
+      const base = roomy ? Math.max(bottom, h * (rows > 2 ? .06 : .13)) : bottom;
+      const top = h - base - rows * cellH - gap * (rows - 1), left = (w - columns * cellW - gap * (columns - 1)) / 2;
+      const slotOf = (option, index) => {
+        if (layout === "palace") return index >= count - 5 ? 6 + index - (count - 5) : index;
+        if (layout === "digits") {
+          if (compact) return option.value === "back" ? 5 : option.value === "done" ? 11 : option.value === 0 ? 10 : option.value > 5 ? option.value : option.value - 1;
+          return option.value === "back" ? 9 : option.value === 0 ? 10 : option.value === "done" ? 11 : option.value - 1;
         }
-        if (layout === "corsi") {
-          const positions = [[0,0],[2,.12],[4,0],[1,1],[3,1.15],[0,2.15],[2,2.05],[4,2.15],[3,3.15]];
-          const unit = Math.min(56, (w - 2 * Math.max(16, margin) - 4 * gap) / 5), pitch = unit + gap;
-          x = (w - 5 * unit - 4 * gap) / 2 + positions[i][0] * pitch;
-          y = h - 3.15 * 56 - 48 - bottomMargin + positions[i][1] * 56;
-          return { ...option, x, y, w: unit, h: 48 };
+        if (layout === "keypad") {
+          const order = compact ? [1, 2, 3, 4, 5, ".", "back", 6, 7, 8, 9, 0, "-", "done"] :
+            [1, 2, 3, "back", 4, 5, 6, "-", 7, 8, 9, ".", 0, null, null, "done"];
+          return order.indexOf(option.value);
         }
-        return { ...option, x, y, w: cellW, h: cellH };
+        return index;
+      };
+      const placed = options.map(slotOf), used = placed.reduce((map, slot) => {
+        const row = Math.floor(slot / columns);
+        return map.set(row, (map.get(row) || 0) + 1);
+      }, new Map());
+      const zones = options.map((option, index) => {
+        const slot = placed[index], row = Math.floor(slot / columns);
+        const zero = layout === "keypad" && !compact && option.value === 0;
+        // A row that is not full is centred, so no answer is stranded at the edge.
+        const missing = numeric ? 0 : columns - used.get(row);
+        return { ...option, x: left + slot % columns * (cellW + gap) + missing * (cellW + gap) / 2, y: top + row * (cellH + gap),
+          w: zero ? cellW * 3 + gap * 2 : cellW, h: cellH };
       });
-      // Corsi's irregular response panel is taller than the standard option grid.
-      const panelTop = ["corsi", "radial"].includes(layout) ? Math.min(...zones.map(z => z.y)) : top;
-      if (["corsi", "radial"].includes(layout)) canvas.height = Math.ceil(h - panelTop);
-      for (const zone of zones) {
-        const y = zone.y - panelTop;
-        g.fillStyle = this.palette["task-panel"]; g.strokeStyle = this.palette["stim-gray"]; g.lineWidth = 1;
-        g.fillRect(zone.x, y, zone.w, zone.h); g.strokeRect(zone.x, y, zone.w, zone.h);
-        if (zone.picture) {
-          g.drawImage(zone.picture, zone.x + 6, y + 4, zone.w - 12, zone.h - 24);
-        }
-        g.fillStyle = this.palette["task-fg"];
-        const pictureLabel = zone.picture || layout === "pictures";
-        const label = this.input === "keyboard" && !zone.picture && zone.key.length === 1 && zone.label !== zone.key ?
-          `${zone.key.toUpperCase()}  ${zone.label}` : zone.label;
-        const size = pictureLabel ? 13 : Math.max(14, Math.min(18, (zone.w - 10) / (label.length * .52)));
-        g.font = `500 ${size}px ${font}`;
-        if (layout === "palace") {
-          const lines = [""];
-          for (const word of label.split(" ")) {
-            const last = lines.length - 1, next = [lines[last], word].filter(Boolean).join(" ");
-            if (lines[last] && g.measureText(next).width > zone.w - 10 && lines.length < 3) lines.push(word);
-            else lines[last] = next;
-          }
-          lines.forEach((line, index) => g.fillText(line, zone.x + zone.w / 2,
-            y + zone.h / 2 + (index - (lines.length - 1) / 2) * (size + 2), zone.w - 10));
-        } else g.fillText(label, zone.x + zone.w / 2, y + (pictureLabel ? zone.h - 11 : zone.h / 2), zone.w - 10);
-      }
-      return { canvas, zones, top: panelTop, options, layout };
+      const entryW = Math.min(across, roomy ? 446 : 440);
+      return finish(zones, numeric ? { entry: { x: (w - entryW) / 2, w: entryW, y: top - (short ? 56 : 76), h: short ? 46 : 60 } } : {});
+    }
+    withEntry(panel) {
+      const short = this.h < 480, width = Math.min(this.w - 32, 440);
+      return panel.entry ? panel : { ...panel, entry: { x: (this.w - width) / 2, w: width,
+        y: panel.top - (short ? 56 : 76), h: short ? 46 : 60 } };
     }
     prepareMatrix(item, panel) {
       let svg = this.matrixSvg;
@@ -483,86 +631,85 @@
         this.layout();
       }
       svg.setAttribute("viewBox", `0 0 ${this.w} ${this.h}`);
-      const top = Math.max(72, this.safeTop + 64);
-      const available = Math.min(this.stimulusHeight - top - 12, panel.top - top - 24);
-      const size = Math.min(330, available, this.w - 32), cell = size / 3;
-      const left = (this.w - size) / 2;
+      const available = Math.min(this.stimulusHeight - this.stimulusTop - 12, panel.top - this.stimulusTop - 24);
+      const size = Math.min(420, available, this.w - 32), gap = size * .024, cell = (size - gap * 2) / 3;
+      const left = (this.w - size) / 2, top = this.stimulusTop + (available - size) / 2;
       let markup = "";
       for (let i = 0; i < 9; i++) {
-        const x = left + (i % 3) * cell, y = top + Math.floor(i / 3) * cell;
-        markup += `<rect x="${x + 2}" y="${y + 2}" width="${cell - 4}" height="${cell - 4}" fill="var(--cp-task-bg)" stroke="var(--cp-stim-gray)"/>`;
-        markup += i === 8 ? `<text x="${x + cell / 2}" y="${y + cell * .65}" text-anchor="middle" font-size="${cell / 2}" fill="var(--cp-task-fg)">?</text>` :
-          C.Draw.svgCell(item.cells[i], x + cell / 2, y + cell / 2, cell - 10, cell - 10);
+        const x = left + (i % 3) * (cell + gap), y = top + Math.floor(i / 3) * (cell + gap), open = i === 8;
+        markup += `<rect x="${x}" y="${y}" width="${cell}" height="${cell}" rx="${cell * .16}" fill="${open ? "none" : "var(--cp-task-panel)"}"
+          stroke="var(${open ? "--cp-task-accent" : "--cp-task-line"})" stroke-width="${open ? 2.5 : 1.5}"/>`;
+        markup += open ? `<text x="${x + cell / 2}" y="${y + cell * .66}" text-anchor="middle" font-size="${cell * .46}" font-weight="650" fill="var(--cp-task-accent)">?</text>` :
+          C.Draw.svgCell(item.cells[i], x + cell / 2, y + cell / 2, cell - 14, cell - 14);
       }
       for (let i = 0; i < panel.zones.length; i++) {
         const zone = panel.zones[i];
-        markup += C.Draw.svgCell(item.options[i], zone.x + zone.w / 2, zone.y + (zone.h - 20) / 2, zone.w - 12, zone.h - 28);
+        markup += C.Draw.svgCell(item.options[i], zone.x + zone.w / 2, zone.y + (zone.h - 18) / 2, zone.w - 16, zone.h - 30);
       }
       svg.innerHTML = markup;
       return { svg };
     }
     paint(scene, panel, entered = [], counter = null, layoutPanel = panel) {
-      const g = this.g;
-      g.fillStyle = this.palette["task-bg"]; g.fillRect(0, 0, this.w, this.h);
+      const g = this.g, palette = this.palette;
+      g.fillStyle = palette["task-bg"]; g.fillRect(0, 0, this.w, this.h);
       if (this.visibleSvg) this.visibleSvg.style.visibility = "hidden";
       this.visibleSvg = scene?.svg || null;
       if (this.visibleSvg) this.visibleSvg.style.visibility = "visible";
       if (scene && !scene.svg) {
-        const areaHeight = Math.min(this.stimulusHeight,
-          layoutPanel ? layoutPanel.top - (layoutPanel.statusHeight ?? (layoutPanel.layout === "matches" ? 80 : 42)) : this.stimulusHeight);
-        const topMargin = Math.max(72, this.safeTop + 64);
-        const maxH = Math.max(20, areaHeight - topMargin - 12);
-        const scale = Math.min(1, (this.w - 24) / scene.width, maxH / scene.height);
+        const reserve = layoutPanel ? layoutPanel.statusHeight ?? (layoutPanel.layout === "matches" ? 92 : 36) : 0;
+        const areaHeight = !layoutPanel?.zones.length || layoutPanel.layout === "radial" ? this.stimulusHeight :
+          Math.min(this.stimulusHeight, layoutPanel.entry ? layoutPanel.entry.y - 8 : layoutPanel.top - reserve);
+        const box = layoutPanel?.sceneBox || { x: 12, y: this.stimulusTop, w: this.w - 24, h: areaHeight - this.stimulusTop - 12 };
+        const maxH = Math.max(20, box.h);
+        const scale = Math.min(scene.zoom ? this.zoom : 1, box.w / scene.width, maxH / scene.height);
         const width = scene.width * scale, height = scene.height * scale;
-        const x = (this.w - width) / 2, y = topMargin + Math.max(0, (areaHeight - topMargin - height) / 2);
-        if (scene.layers) {
-          for (const layer of scene.layers) g.drawImage(layer.scene, x + layer.x * scale, y + layer.y * scale,
-            layer.width * scale, layer.height * scale);
-        } else g.drawImage(scene, x, y, width, height);
+        C.Draw.place(g, scene, box.x + (box.w - width) / 2, box.y + Math.max(0, (box.h - height) / 2), width, height);
       }
-      if (panel) g.drawImage(panel.canvas, 0, panel.top);
-      if (panel?.layout === "matches") this.paintMatchControls();
-      if (entered.length) {
-        const text = entered.map(value => typeof value === "number" ? C.number(value) :
-          value === "." ? C.t("response.decimal") : value).join(panel?.options.some(option => option.value === ".") ? "" : " ");
-        g.fillStyle = this.palette["task-fg"]; g.textAlign = "center"; g.font = `28px ${font}`;
-        g.fillText(text, this.w / 2, panel ? panel.top - 16 : this.stimulusHeight + 30, this.w - 24);
+      if (panel?.entry) {
+        if (this.current || this.feedbackImages.includes(scene)) this.paintEntry(panel, entered);
+      }
+      else if (entered.length && panel) {
+        g.fillStyle = palette["task-fg"]; g.textAlign = "center"; g.textBaseline = "middle"; g.font = `600 24px ${font}`;
+        g.fillText(entered.map(value => typeof value === "number" ? C.number(value) : value).join(" "), this.w / 2, panel.top - 22, this.w - 24);
       }
       if (counter !== null) {
-        g.fillStyle = this.palette["task-fg"]; g.font = `54px Consolas, monospace`; g.textAlign = "center";
-        g.fillText(C.number(Math.floor(counter)), this.w / 2, this.stimulusHeight / 2);
+        g.fillStyle = palette["task-fg"]; g.font = `600 ${Math.round(76 * this.zoom)}px ui-monospace, Consolas, monospace`;
+        g.textAlign = "center"; g.textBaseline = "middle";
+        g.fillText(C.number(Math.floor(counter)), this.w / 2, (this.stimulusTop + this.stimulusHeight) / 2);
       }
       this.syncControls(panel);
+      if (panel?.layout === "matches") this.paintMatchTimer();
     }
-    paintMatchControls() {
-      const current = this.current;
-      if (!current || current.panel?.layout !== "matches") return;
-      const g = this.g;
-      for (const zone of current.zones) {
-        const recorded = current.responses.some(response => response.value === zone.value);
-        g.fillStyle = this.palette[recorded ? "accent" : "task-panel"];
-        g.fillRect(zone.x, zone.y, zone.w, zone.h);
-        g.strokeStyle = this.palette[recorded ? "accent" : "stim-gray"];
-        g.lineWidth = recorded ? 3 : 1;
-        g.strokeRect(zone.x + 2, zone.y + 2, zone.w - 4, zone.h - 4);
-        g.fillStyle = this.palette[recorded ? "accent-fg" : "task-fg"];
-        g.textAlign = "center"; g.textBaseline = "middle"; g.font = `600 18px ${font}`;
-        const label = this.input === "keyboard" ? `${zone.key.toUpperCase()} · ${zone.label}` : zone.label;
-        g.fillText(label, zone.x + zone.w / 2, zone.y + zone.h * .34, zone.w - 16);
-        g.font = `600 16px ${font}`;
-        g.fillText(C.t(recorded ? "runner.matchRecorded" : !current.responseEnabled ?
-          "runner.rememberOnly" : "runner.matchReady"), zone.x + zone.w / 2, zone.y + zone.h * .72, zone.w - 16);
+    paintEntry(panel, entered) {
+      const g = this.g, palette = this.palette, { x, y, w, h } = panel.entry;
+      if (this.current) this.entered = entered;
+      const calculator = panel.options.some(option => option.value === ".");
+      const value = (this.entered || []).map(entry => typeof entry === "number" ? C.number(entry) :
+        entry === "." ? C.t("response.decimal") : entry).join(calculator ? "" : "  ");
+      C.Draw.panel(g, x, y, w, h, Math.min(18, h / 3));
+      g.textAlign = "center"; g.textBaseline = "middle"; g.font = `600 ${Math.round(h * .5)}px ${font}`;
+      g.fillStyle = palette["task-fg"];
+      if (value) g.fillText(value, x + w / 2, y + h / 2 + 1, w - 32);
+      if (this.current) {
+        const width = value ? Math.min(w - 32, g.measureText(value).width) : 0;
+        g.fillStyle = palette["accent"];
+        g.fillRect(x + w / 2 + width / 2 + (value ? 6 : -1), y + h * .24, 2.5, h * .52);
       }
-      const top = current.panel.top - 8;
-      g.fillStyle = this.palette["task-panel"]; g.fillRect(12, top, this.w - 24, 4);
-      g.fillStyle = this.palette["accent"];
-      g.fillRect(12, top, (this.w - 24) * C.clamp(1 - (C.now() - current.startedAt) / current.deadline, 0, 1), 4);
+    }
+    paintMatchTimer() {
+      const current = this.current;
+      if (current?.panel?.layout !== "matches") return;
+      const g = this.g, zones = current.zones, x = zones[0].x, width = zones.at(-1).x + zones.at(-1).w - x, y = current.panel.top - 14;
+      const left = C.clamp(1 - (C.now() - current.startedAt) / current.deadline, 0, 1);
+      g.fillStyle = this.palette["task-bg"]; g.fillRect(x, y - 2, width, 8);
+      g.fillStyle = this.palette["task-panel"]; g.fillRect(x, y, width, 4);
+      g.fillStyle = this.palette["accent"]; g.fillRect(x, y, width * left, 4);
     }
     async countdown() {
       for (let i = 2; i >= 0; i--) await C.Timing.wait(1000, this.signal, () => this.paint(this.countdownImages[i]));
     }
     async show(scene, ms, panel, layoutPanel = panel) {
-      if (!this.current) this.responseStatus.textContent = "";
+      if (!this.current && panel?.layout !== "matches") this.responseStatus.textContent = "";
       return C.Timing.wait(ms, this.signal, () => this.paint(scene, panel, [], null, layoutPanel));
     }
     respond(value, method) {
@@ -591,7 +738,6 @@
         this.paint(current.scene, current.panel, update.entered || []);
       } else if (current.multi) {
         if (!current.responses.some(r => r.value === value)) current.responses.push({ value, time });
-        this.paintMatchControls();
         this.syncControls(current.panel);
         this.setResponseStatus("runner.inputRecorded", {
           responses: current.options.filter(option => current.responses.some(r => r.value === option.value)).map(option => option.label).join(" + ")
@@ -626,7 +772,9 @@
       let firstOnset = null, stimulusOnset = null;
       trial.phaseOnsets = [];
       for (const phase of spec.phases || []) {
-        const onset = await this.show(phase.scene, phase.ms, phase.panel, phase.layoutPanel);
+        // The answers stay in place before they are needed, so nothing jumps when a response is allowed.
+        const visible = "panel" in phase || phase.layoutPanel ? phase.panel : spec.panel;
+        const onset = await this.show(phase.scene, phase.ms, visible, phase.layoutPanel ?? visible);
         firstOnset ??= onset;
         if (phase.stimulus) stimulusOnset = onset;
         trial.phaseOnsets.push({ onset, requestedMs: phase.ms, actualMs: C.now() - onset });
@@ -640,10 +788,10 @@
         responseEnabled: spec.responseEnabled !== false, responseHeading: spec.responseHeading };
       const start = await C.Timing.frame(); this.check();
       current.startedAt = start;
-      this.current = current;
+      this.current = current; this.entered = [];
       C.UI?.updateRunner?.(this);
       if (panel?.layout === "matches") {
-        this.responseStatus.style.bottom = `${this.h - panel.top + 20}px`;
+        this.responseStatus.style.bottom = `${this.h - panel.top + 26}px`;
         this.setResponseStatus(current.responseEnabled ? "runner.matchPrompt" : "runner.warmupInput");
       } else this.responseStatus.textContent = "";
       trial.stimulusOnset = stimulusOnset ?? start;
@@ -684,7 +832,7 @@
           this.paint(current.scene, panel); hidden = true;
         }
         advanceTimeline(frame);
-        if (panel?.layout === "matches") this.paintMatchControls();
+        if (panel?.layout === "matches") this.paintMatchTimer();
         if (spec.counter) this.paint(null, null, [], frame - start);
       }
       this.current = null;
@@ -707,7 +855,7 @@
       const collection = this.phase === "practice" ? this.practiceTrials : this.trials;
       if (!spec.noRecord) collection.push(trial);
       if ((this.mode === "training" || this.phase === "practice") && !spec.noFeedback && !spec.noRecord) {
-        await this.show((spec.feedbackImages || this.feedbackImages)[Number(trial.correct)], 250);
+        await this.show(this.feedbackImages[Number(trial.correct)], 250, current.panel);
         if (this.vibration && navigator.vibrate) navigator.vibrate(15);
       }
       return trial;

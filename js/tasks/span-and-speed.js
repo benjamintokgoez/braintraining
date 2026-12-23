@@ -7,12 +7,12 @@
     { value: "-", label: "-", key: "-" },
     { value: "back", label: C.t("response.back"), key: "Backspace" },
     { value: "done", label: C.t("response.enter"), key: "Enter" }
-  ]);
+  ], "keypad");
   C.digitRecallPanel = ctx => ctx.prepareOptions([
     ...Array.from({ length: 10 }, (_, i) => ({ value: i, label: String(i), key: String(i) })),
     { value: "back", label: C.t("response.back"), key: "Backspace" },
     { value: "done", label: C.t("response.enter"), key: "Enter" }
-  ]);
+  ], "digits");
   C.define("symmetry-span", "working-memory", { processingMs: p(3000, 500, 8000, 100),
     memoryMs: p(650, 300, 2000, 50), recallMs: p(20000, 5000, 60000, 1000) }, {
     landscape: true, primaryMetric: "partialCreditLoad", staircase: "deadline",
@@ -35,14 +35,16 @@
           if (!symmetric) { const index = C.rand(0, 63); bits[index] = !bits[index]; }
           const scene = D.scene((g, w, h) => {
             for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+              D.box(g, 6 + x * 31, 6 + y * 31, 28, 28, 5);
               g.fillStyle = bits[y * 8 + x] ? D.palette["task-fg"] : D.palette["task-panel"];
-              g.fillRect(w / 2 - 100 + x * 25, h / 2 - 100 + y * 25, 23, 23);
+              g.fill();
             }
-          }, 240, 240);
+          }, 257, 257, true);
           return { symmetric, bits, scene };
         })
       }));
       const memories = Array.from({ length: 16 }, (_, i) => D.grid(4, [i]));
+      const recallPrompt = D.prompt(C.t("stim.recall.locations"));
       await ctx.countdown();
       for (const item of items) {
         const processing = [];
@@ -51,10 +53,10 @@
             answer: item.patterns[i].symmetric ? 0 : 1, noRecord: true,
             meta: { symmetric: item.patterns[i].symmetric, pattern: item.patterns[i].bits } });
           processing.push(row);
-          await ctx.show(memories[item.sequence[i]], q.memoryMs);
+          await ctx.show(memories[item.sequence[i]], q.memoryMs, null, processPanel);
           await ctx.show(ctx.blank, 350);
         }
-        await ctx.trial({ scene: ctx.blank, panel: recallPanel, sequence: true, maxLength: item.length, deadline: q.recallMs,
+        await ctx.trial({ scene: recallPrompt, panel: recallPanel, sequence: true, maxLength: item.length, deadline: q.recallMs,
           displayResponse: value => gridKeys[value].toUpperCase(),
           meta: { length: item.length, sequence: item.sequence, processing, processingDeadlineMs: deadline },
           evaluate: response => response.length === item.length && response.every((n, i) => n === item.sequence[i]),
@@ -86,12 +88,9 @@
           value: i, label: String(i + 1), key: String(i + 1) })), "corsi") :
           C.digitRecallPanel(ctx);
         const flashes = corsi ? Array.from({ length: 9 }, (_, i) => {
-          const canvas = document.createElement("canvas"); canvas.width = panel.canvas.width; canvas.height = panel.canvas.height;
-          const g = canvas.getContext("2d"); g.drawImage(panel.canvas, 0, 0);
-          const zone = panel.zones[i]; g.fillStyle = D.palette["stim-red"];
-          g.fillRect(zone.x + 2, zone.y - panel.top + 2, zone.w - 4, zone.h - 4);
-          return { ...panel, canvas };
-        }) : Array.from({ length: 10 }, (_, i) => D.text(i));
+          return { ...panel, base: panel, lit: i };
+        }) : Array.from({ length: 10 }, (_, i) => D.text(i, 96));
+        const recallPrompt = D.prompt(C.t(`stim.recall.${corsi ? "blocks" : "digits"}.${q.direction}`));
         const count = practice ? 8 : Math.max(1, q.maxLength - start + 1) * 2;
         const items = Array.from({ length: count }, (_, i) => {
           const length = practice ? 2 : start + Math.floor(i / 2);
@@ -101,7 +100,7 @@
           return { length, sequence, expected };
         });
         const titles = new Map(items.map(item => [item.length,
-          D.text(C.t("stim.spanLevel", { length: C.number(item.length), direction: C.t(`choice.${q.direction}`) }), 30)]));
+          D.prompt(C.t("stim.spanLevel", { length: C.number(item.length), direction: C.t(`choice.${q.direction}`) }), { size: 28, color: "task-fg" })]));
         await ctx.countdown();
         let pairCorrect = 0;
         for (let index = 0; index < items.length; index++) {
@@ -111,7 +110,7 @@
             await ctx.show(corsi ? ctx.blank : flashes[value], q.flashMs, corsi ? flashes[value] : null);
             await ctx.show(ctx.blank, q.intervalMs - q.flashMs, corsi ? panel : null);
           }
-          const row = await ctx.trial({ scene: ctx.blank, panel, sequence: true, maxLength: corsi ? item.length : null, rtOnSubmit: !corsi,
+          const row = await ctx.trial({ scene: recallPrompt, panel, sequence: true, maxLength: corsi ? item.length : null, rtOnSubmit: !corsi,
             displayResponse: value => corsi ? value + 1 : value,
             deadline: q.recallMs, meta: { length: item.length, sequence: item.sequence, expected: item.expected, direction: q.direction },
             evaluate: response => response.length === item.length && response.every((n, i) => n === item.expected[i]),
@@ -162,7 +161,7 @@
             expression = `(${expression}) + ${C.number(next)}`; answer += next;
           }
         }
-        return { expression, answer, scene: D.text(expression, 36) };
+        return { expression, answer, scene: D.text(expression, 44) };
       };
       await ctx.countdown();
       const start = C.now(), recent = [];
@@ -179,7 +178,7 @@
         recent.push(row);
         if (practice || ctx.mode === "training") {
           const feedbackMs = Math.min(200, practice ? 200 : q.durationSeconds * 1000 - (C.now() - start));
-          if (feedbackMs > 0) await ctx.show(ctx.feedbackImages[Number(row.correct)], feedbackMs);
+          if (feedbackMs > 0) await ctx.show(ctx.feedbackImages[Number(row.correct)], feedbackMs, panel);
         }
         if (recent.length === 5) {
           const accuracy = S.accuracy(S.exclude(recent));
@@ -200,7 +199,7 @@
       const q = ctx.params, practice = ctx.phase === "practice";
       const isis = Array.from({ length: practice ? 8 : 181 }, () => C.rand(q.minIsiMs, Math.max(q.minIsiMs, q.maxIsiMs)));
       const responseOption = [{ value: 0, label: C.t("response.respond"), key: "space" }];
-      const invisiblePanel = { options: responseOption, zones: [], canvas: document.createElement("canvas"), top: ctx.h };
+      const invisiblePanel = { options: responseOption, zones: [], top: ctx.h };
       await ctx.countdown();
       const start = C.now();
       for (const isi of isis) {

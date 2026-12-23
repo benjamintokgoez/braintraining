@@ -137,7 +137,7 @@ test("search, categories, favorites and training/assessment mode keep clear keyb
 
 test("decorative category cues do not act as filters or interfere with exercise controls", async ({ page }) => {
   await open(page);
-  await page.locator(".hero-domains span").first().click();
+  await page.locator(".routine-list .task-art").first().click();
   await expect(page.locator("#start-routine")).toBeVisible();
   await page.locator(".routine-list strong").first().click();
   await expect(page.locator("#start-routine")).toBeVisible();

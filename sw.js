@@ -1,11 +1,12 @@
 "use strict";
 
 const CACHE_PREFIX = `cortex-shell-${self.registration.scope}-`;
-const CACHE = `${CACHE_PREFIX}v19`;
+const CACHE = `${CACHE_PREFIX}v20`;
 const ASSETS = [
   "./", "index.html", "styles.css", "i18n.js", "app.js", "manifest.webmanifest",
   "icons/icon.svg", "icons/icon-192.png", "icons/icon-512.png",
-  "js/core.js", "js/generators.js", "js/runner.js", "js/routine.js", "js/pwa.js", "js/reminders.js", "js/reading.js", "js/ui.js", "js/progress.js",
+  "fonts/figtree.woff2", "fonts/bricolage-grotesque.woff2",
+  "js/core.js", "js/art.js", "js/generators.js", "js/runner.js", "js/routine.js", "js/pwa.js", "js/reminders.js", "js/reading.js", "js/ui.js", "js/progress.js",
   "js/forecasting.js", "js/tasks/span-and-speed.js", "js/tasks/focus.js", "js/tasks/reasoning.js",
   "js/tasks/learning.js", "js/tasks/inhibition.js", "js/tasks/spatial.js"
 ];

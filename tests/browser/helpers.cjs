@@ -26,7 +26,10 @@ async function open(page, hash = "home", origin = "", { mockReading = true } = {
 }
 
 async function noOverflow(page) {
+  // Phones widen their layout viewport to fit content that is too wide, so innerWidth alone would hide an overflow.
+  const width = page.viewportSize().width;
   const sizes = await page.evaluate(() => ({ width: innerWidth, content: document.documentElement.scrollWidth }));
+  expect(sizes.width, "The page must not stretch a phone's viewport").toBeLessThanOrEqual(width + 1);
   expect(sizes.content, "The page must fit its viewport").toBeLessThanOrEqual(sizes.width + 1);
 }
 
